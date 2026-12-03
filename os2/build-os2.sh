@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v018
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v019
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -38,7 +38,7 @@
 
 set -u
 
-KIT_VERSION=v018
+KIT_VERSION=v019
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -539,19 +539,41 @@ step_clamav() {
         [ -f "$_o" ] || die "object ontbreekt: $_o"
         _n=$((_n + 1))
     done
+    # Korte member-namen (r001.o, ...): de a.out-linker van OS/2 kan niet met
+    # lange namen zoals libclamav_rust.rlib.o in een archief.
+    _ad=$OUTDIR/clamav-ar
+    rm -rf "$_ad" && mkdir -p "$_ad" || die "kan $_ad niet maken"
+    _i=0
+    _members=""
+    for _o in "$OUTDIR/libclamav_rust.rlib.o" $_objs "$OUTDIR/rust_std_shims.o" "$OUTDIR/rust_os2_compat.o"; do
+        _i=$((_i + 1))
+        _m=$(printf 'r%03d.o' $_i)
+        cp "$_o" "$_ad/$_m" || die "kopieren van $_o mislukt"
+        echo "$_m  $_o" >> "$_ad/members.txt"
+        _members="$_members $_m"
+    done
     rm -f "$OUTDIR/libclamav_rust.a"
-    ar rcs "$OUTDIR/libclamav_rust.a" "$OUTDIR/libclamav_rust.rlib.o" $_objs \
-        "$OUTDIR/rust_std_shims.o" "$OUTDIR/rust_os2_compat.o" || die "ar mislukt"
+    ( cd "$_ad" && ar rcs ../libclamav_rust.a $_members ) || die "ar mislukt"
+    echo "    lijst van de members: $_ad/members.txt"
     cp "$KIT_DIR/clamav/clamav_rust.h" "$OUTDIR/clamav_rust.h"
     echo "    $OUTDIR/libclamav_rust.a ($_n crates + std + shims)"
     echo "    $OUTDIR/clamav_rust.h    (C-header, normaal door cbindgen gemaakt)"
 
     # 7. test vanuit C (zonder de rest van libclamav)
     say "clamav_rust_test.c linken met libclamav_rust.a"
-    run_logged clamav-test-link g++ $OS2_LDFLAGS -I"$KIT_DIR/test" \
-        "$KIT_DIR/test/clamav_rust_test.c" "$OUTDIR/libclamav_rust.a" \
-        -L"$OUTDIR" -lrust_os2 -lpthread -lsocket -lcx -lm \
-        -o "$OUTDIR/clamav_rust_test.exe"
+    if ( QUIET=1 run_logged clamav-test-link g++ $OS2_LDFLAGS -I"$KIT_DIR/test" \
+            "$KIT_DIR/test/clamav_rust_test.c" "$OUTDIR/libclamav_rust.a" \
+            -L"$OUTDIR" -lrust_os2 -lpthread -lsocket -lcx -lm \
+            -o "$OUTDIR/clamav_rust_test.exe" ); then
+        echo "    gelinkt met libclamav_rust.a"
+    else
+        warn "linken met libclamav_rust.a mislukt; nu met de losse objecten (zie $LOGDIR/clamav-test-link.log)"
+        run_logged clamav-test-link-obj g++ $OS2_LDFLAGS -I"$KIT_DIR/test" \
+            "$KIT_DIR/test/clamav_rust_test.c" "$_ad"/r*.o \
+            -L"$OUTDIR" -lrust_os2 -lpthread -lsocket -lcx -lm \
+            -o "$OUTDIR/clamav_rust_test.exe"
+        warn "de losse objecten werken wel, het archief niet - meld dit (stuur clamav-test-link.log mee)"
+    fi
     say "uitvoeren (uitvoer ook in $LOGDIR/clamav-test-run.log):"
     if "$OUTDIR/clamav_rust_test.exe" 2>&1 | tee "$LOGDIR/clamav-test-run.log" | sed 's/^/    /'; then :; fi
     if grep -q "^GELUKT" "$LOGDIR/clamav-test-run.log"; then
