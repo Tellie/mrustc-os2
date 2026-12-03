@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v009
+mrustc voor OS/2 / ArcaOS - bouwkit v010
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -27,6 +27,7 @@ os2\support\rust_c_shims.c           C-kant voor Rust in een C-programma:
                                       (herbruikbaar, ook voor ClamAV)
 os2\test\hello_std.rs                std-test: gewoon Rust-programma (fs, tijd,
                                       threads, HashMap, env)
+os2\test\diag_std.rs                 diagnose: tijd/sleep en pthread-returncodes
 os2\support\rust_os2_compat.c        functies die kLIBC mist (sched_yield,
                                       futimens, getentropy, ...) -> librust_os2.a
 os2\patches\rustc-1.90.0-os2*.patch   patches op de Rust-bibliotheken (std,
@@ -60,6 +61,7 @@ Bouwen (CMD.EXE)
    os2\build-os2.cmd hello
    os2\build-os2.cmd alloc
    os2\build-os2.cmd std
+   os2\build-os2.cmd diag          (diagnose, optioneel)
 
 of alles in een keer:   os2\build-os2.cmd all
 
@@ -134,6 +136,8 @@ Bekende aandachtspunten
   POSIX-omgeving). Niet beschikbaar: processen starten (std::process::
   Command), backtraces, IPv6 en f128-wiskunde. Bestanden, mappen, tijd,
   threads, Mutex, env en (IPv4-)sockets wel.
+- Bestanden opent std op OS/2 binair (O_BINARY); anders vertaalt kLIBC
+  \n naar \r\n (v010).
 - De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,
   socket en cx (libcx). Die moeten dus aanwezig zijn (RPM: pthread-devel,
   libcx-devel).

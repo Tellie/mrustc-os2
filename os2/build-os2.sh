@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v009
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v010
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -19,6 +19,7 @@
 #      hello      no_std-test: Rust-functies aanroepen vanuit een C-programma
 #      alloc      bouw liballoc (+ compiler_builtins) en test Vec/String vanuit C
 #      std        bouw libstd (+ libc-crate voor OS/2) en een gewoon Rust-programma
+#      diag       diagnose: tijd/sleep en pthread-returncodes (na "std")
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -34,7 +35,7 @@
 
 set -u
 
-KIT_VERSION=v009
+KIT_VERSION=v010
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -384,6 +385,29 @@ step_alloc() {
     fi
 }
 
+# Een std-programma uit os2/test/<naam>.rs bouwen tot $OUTDIR/<naam>.exe
+build_std_prog() {
+    _n=$1
+    _libc=$(ls "$OUTDIR"/liblibc-*.rlib 2>/dev/null | head -n 1)
+    [ -n "$_libc" ] || die "liblibc-*.rlib ontbreekt in $OUTDIR (eerst: std)"
+    say "$_n.rs -> programma (mrustc)"
+    run_logged "$_n-rust" "$MRUSTC_EXE" "$KIT_DIR/test/$_n.rs" \
+        --target $TARGET --crate-type bin --crate-name "$_n" -O \
+        -L "$OUTDIR" --extern libc="$_libc" -o "$OUTDIR/$_n.exe" \
+        -C emit-build-command="$OUTDIR/${_n}_build.txt"
+    say "compileren en linken (libstd + pthread + socket + cx + rust_os2)"
+    run_logged "$_n-link" sh -c "$(cat "$OUTDIR/${_n}_build.txt")"
+}
+
+step_diag() {
+    need_root
+    [ -f "$OUTDIR/libstd.rlib.o" ] || die "eerst: std"
+    fix_stdatomic
+    build_std_prog diag_std
+    say "uitvoeren (uitvoer ook in $LOGDIR/diag-run.log):"
+    "$OUTDIR/diag_std.exe" 2>&1 | tee "$LOGDIR/diag-run.log"
+}
+
 step_std() {
     need_root
     [ -f "$MRUSTC_EXE" ] || die "eerst: mrustc"
@@ -409,16 +433,7 @@ step_std() {
         --target $TARGET \
         "$RUSTCSRC/library/std"
     [ -f "$OUTDIR/libstd.rlib.o" ] || die "$OUTDIR/libstd.rlib.o ontbreekt"
-    _libc=$(ls "$OUTDIR"/liblibc-*.rlib 2>/dev/null | head -n 1)
-    [ -n "$_libc" ] || die "liblibc-*.rlib ontbreekt in $OUTDIR"
-
-    say "hello_std.rs -> programma (mrustc)"
-    run_logged std-rust "$MRUSTC_EXE" "$KIT_DIR/test/hello_std.rs" \
-        --target $TARGET --crate-type bin --crate-name hello_std -O \
-        -L "$OUTDIR" --extern libc="$_libc" -o "$OUTDIR/hello_std.exe" \
-        -C emit-build-command="$OUTDIR/hello_std_build.txt"
-    say "compileren en linken (libstd + pthread + socket + cx + rust_os2)"
-    run_logged std-link sh -c "$(cat "$OUTDIR/hello_std_build.txt")"
+    build_std_prog hello_std
     say "uitvoeren:"
     if "$OUTDIR/hello_std.exe" een twee; then
         say "GELUKT - Rust std draait op OS/2"
@@ -439,6 +454,7 @@ case "$1" in
     hello)     step_hello ;;
     alloc)     step_alloc ;;
     std)       step_std ;;
+    diag)      step_diag ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
                    && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;
