@@ -1,0 +1,15 @@
+diff --git a/library/compiler-builtins/compiler-builtins/src/probestack.rs b/library/compiler-builtins/compiler-builtins/src/probestack.rs
+index f4105dd..d357aef 100644
+--- a/library/compiler-builtins/compiler-builtins/src/probestack.rs
++++ b/library/compiler-builtins/compiler-builtins/src/probestack.rs
+@@ -43,7 +43,9 @@
+ 
+ #![cfg(not(feature = "mangled-names"))]
+ // Windows and Cygwin already has builtins to do this.
+-#![cfg(not(any(windows, target_os = "cygwin")))]
++// OS/2 (mrustc C backend): gcc does its own stack probing, and the OS/2
++// assembler has no .cfi_* support.
++#![cfg(not(any(windows, target_os = "cygwin", target_os = "os2")))]
+ // All these builtins require assembly
+ #![cfg(not(feature = "no-asm"))]
+ // We only define stack probing for these architectures today.

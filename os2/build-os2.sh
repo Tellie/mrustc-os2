@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v007
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v008
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -13,8 +13,10 @@
 #      mrustc     bouw bin/mrustc.exe
 #      minicargo  bouw bin/minicargo.exe
 #      rustsrc    download + uitpakken rustc-1.90.0-src (alleen library/ en vendor/)
+#                 en os2/patches/rustc-<versie>-os2.patch toepassen
 #      core       bouw libcore voor target i686-pc-os2
 #      hello      no_std-test: Rust-functies aanroepen vanuit een C-programma
+#      alloc      bouw liballoc (+ compiler_builtins) en test Vec/String vanuit C
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -30,7 +32,7 @@
 
 set -u
 
-KIT_VERSION=v007
+KIT_VERSION=v008
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -240,10 +242,23 @@ step_minicargo() {
     say "bin/minicargo.exe klaar"
 }
 
+# OS/2-patch voor de Rust-bibliotheken (idempotent)
+patch_rustsrc() {
+    _rp=$KIT_DIR/patches/rustc-$RUSTC_VERSION-os2.patch
+    [ -f "$_rp" ] || return 0
+    if (cd "$RUSTCSRC" && patch -p1 -R -s -f --dry-run < "$_rp" > /dev/null 2>&1); then
+        echo "    al aanwezig: $(basename "$_rp")"
+    else
+        (cd "$RUSTCSRC" && patch -p1 -N < "$_rp") || die "$(basename "$_rp") past niet"
+        say "toegepast: $(basename "$_rp")"
+    fi
+}
+
 step_rustsrc() {
     need_root
     if [ -f "$RUSTCSRC/library/core/src/lib.rs" ]; then
         say "$RUSTCSRC/library staat er al"
+        patch_rustsrc
         return 0
     fi
     if [ ! -f "$TARBALL" ]; then
@@ -258,6 +273,7 @@ step_rustsrc() {
         warn "tar meldde fouten (vaak symlinks in vendor/), zie $LOGDIR/rustsrc.log"
     fi
     [ -f "$RUSTCSRC/library/core/src/lib.rs" ] || die "library/core ontbreekt na uitpakken"
+    patch_rustsrc
     say "broncode klaar"
 }
 
@@ -303,6 +319,45 @@ step_hello() {
     fi
 }
 
+step_alloc() {
+    need_root
+    [ -f "$OUTDIR/libcore.rlib" ] || die "eerst: core"
+    patch_rustsrc
+    fix_stdatomic
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    say "liballoc bouwen (incl. compiler_builtins)"
+    run_logged alloc "$MINICARGO_EXE" $_j \
+        --vendor-dir "$RUSTCSRC/vendor" \
+        --script-overrides "script-overrides/stable-$RUSTC_VERSION-linux" \
+        --manifest-overrides "rustc-$RUSTC_VERSION-overrides.toml" \
+        --output-dir "$OUTDIR" \
+        --target $TARGET \
+        "$RUSTCSRC/library/alloc"
+    [ -f "$OUTDIR/liballoc.rlib.o" ] || die "$OUTDIR/liballoc.rlib.o ontbreekt"
+    _cb=$(ls "$OUTDIR"/libcompiler_builtins-*.rlib.o 2>/dev/null | head -n 1)
+    [ -n "$_cb" ] || die "compiler_builtins-object ontbreekt in $OUTDIR"
+
+    say "hello_alloc.rs -> C (mrustc)"
+    run_logged alloc-rust "$MRUSTC_EXE" "$KIT_DIR/test/hello_alloc.rs" \
+        --target $TARGET --crate-type rlib --crate-name hello_alloc -O \
+        -L "$OUTDIR" -o "$OUTDIR/libhello_alloc.rlib" \
+        -C emit-build-command="$OUTDIR/hello_alloc_build.txt"
+    say "C-code van hello_alloc compileren"
+    run_logged alloc-cc sh -c "$(cat "$OUTDIR/hello_alloc_build.txt")"
+    say "linken met main_alloc.c + support/rust_c_shims.c"
+    run_logged alloc-link sh -c "gcc -c '$KIT_DIR/test/main_alloc.c' -o '$OUTDIR/main_alloc.o' && \
+        gcc -c '$KIT_DIR/support/rust_c_shims.c' -o '$OUTDIR/rust_c_shims.o' && \
+        g++ $OS2_LDFLAGS '$OUTDIR/main_alloc.o' '$OUTDIR/rust_c_shims.o' \
+            '$OUTDIR/libhello_alloc.rlib.o' '$OUTDIR/liballoc.rlib.o' '$_cb' \
+            '$OUTDIR/libcore.rlib.o' -lm -o '$OUTDIR/hello_alloc.exe'"
+    say "uitvoeren:"
+    if "$OUTDIR/hello_alloc.exe"; then
+        say "GELUKT - Vec, String en format! werken op OS/2"
+    else
+        die "hello_alloc.exe gaf een fout terug"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
 [ $# -ge 1 ] || { sed -n '2,30p' "$0"; exit 1; }
 case "$1" in
@@ -313,8 +368,9 @@ case "$1" in
     rustsrc)   step_rustsrc ;;
     core)      step_core ;;
     hello)     step_hello ;;
+    alloc)     step_alloc ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
-                   && step_rustsrc && step_core && step_hello ;;
+                   && step_rustsrc && step_core && step_hello && step_alloc ;;
     *)         die "onbekende stap '$1' (zie: sh os2/build-os2.sh)" ;;
 esac

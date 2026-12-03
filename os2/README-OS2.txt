@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v007
+mrustc voor OS/2 / ArcaOS - bouwkit v008
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -21,6 +21,12 @@ os2\patches\mrustc-0.12.0-os2.patch   de broncode-aanpassingen (zie onder)
 os2\build-os2.sh                      bouwscript (sh), stap voor stap
 os2\build-os2.cmd                     starter voor CMD.EXE
 os2\test\hello.rs, main.c             no_std-test: Rust vanuit C aanroepen
+os2\test\hello_alloc.rs, main_alloc.c alloc-test: Vec/String/format! vanuit C
+os2\support\rust_c_shims.c           C-kant voor Rust in een C-programma:
+                                      panic_impl + __rust_alloc & co
+                                      (herbruikbaar, ook voor ClamAV)
+os2\patches\rustc-1.90.0-os2.patch    patch op de Rust-bibliotheken
+                                      (wordt bij "rustsrc"/"alloc" toegepast)
 
 
 Voorbereiding
@@ -46,6 +52,7 @@ Bouwen (CMD.EXE)
    os2\build-os2.cmd rustsrc
    os2\build-os2.cmd core
    os2\build-os2.cmd hello
+   os2\build-os2.cmd alloc
 
 of alles in een keer:   os2\build-os2.cmd all
 
@@ -114,7 +121,8 @@ Bekende aandachtspunten
 - panic_impl: bij Rust-code die in een C-programma wordt gelinkt, moet de
   C-kant "panic_impl" leveren (zie os2\test\main.c). Dat geldt later ook
   voor ClamAV.
-- Volgende fase (niet in deze kit): alloc, en daarna std met een OS/2-
-  variant van de libc-crate.
+- Rust-bibliotheken (v008): compiler_builtins slaat probestack over op
+  OS/2 (gcc doet zelf stack probing; de OS/2-assembler kent geen .cfi_*).
+- Volgende fase: std, met een OS/2-variant van de libc-crate.
 
 Stuur bij problemen de betreffende log uit os2\logs\ mee.
