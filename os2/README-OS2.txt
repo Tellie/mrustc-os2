@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v008
+mrustc voor OS/2 / ArcaOS - bouwkit v009
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -25,8 +25,14 @@ os2\test\hello_alloc.rs, main_alloc.c alloc-test: Vec/String/format! vanuit C
 os2\support\rust_c_shims.c           C-kant voor Rust in een C-programma:
                                       panic_impl + __rust_alloc & co
                                       (herbruikbaar, ook voor ClamAV)
-os2\patches\rustc-1.90.0-os2.patch    patch op de Rust-bibliotheken
-                                      (wordt bij "rustsrc"/"alloc" toegepast)
+os2\test\hello_std.rs                std-test: gewoon Rust-programma (fs, tijd,
+                                      threads, HashMap, env)
+os2\support\rust_os2_compat.c        functies die kLIBC mist (sched_yield,
+                                      futimens, getentropy, ...) -> librust_os2.a
+os2\patches\rustc-1.90.0-os2*.patch   patches op de Rust-bibliotheken (std,
+                                      unwind, backtrace, compiler_builtins)
+os2\patches\libc-0.2.174-os2.patch    OS/2-module voor de libc-crate (vendor/)
+os2\tools\libc-gen\                   generator voor die libc-module (Linux)
 
 
 Voorbereiding
@@ -53,6 +59,7 @@ Bouwen (CMD.EXE)
    os2\build-os2.cmd core
    os2\build-os2.cmd hello
    os2\build-os2.cmd alloc
+   os2\build-os2.cmd std
 
 of alles in een keer:   os2\build-os2.cmd all
 
@@ -123,6 +130,12 @@ Bekende aandachtspunten
   voor ClamAV.
 - Rust-bibliotheken (v008): compiler_builtins slaat probestack over op
   OS/2 (gcc doet zelf stack probing; de OS/2-assembler kent geen .cfi_*).
-- Volgende fase: std, met een OS/2-variant van de libc-crate.
+- std (v009): OS/2 volgt in std grotendeels de paden van NuttX (een kleine
+  POSIX-omgeving). Niet beschikbaar: processen starten (std::process::
+  Command), backtraces, IPv6 en f128-wiskunde. Bestanden, mappen, tijd,
+  threads, Mutex, env en (IPv4-)sockets wel.
+- De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,
+  socket en cx (libcx). Die moeten dus aanwezig zijn (RPM: pthread-devel,
+  libcx-devel).
 
 Stuur bij problemen de betreffende log uit os2\logs\ mee.

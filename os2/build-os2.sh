@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v008
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v009
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -13,10 +13,12 @@
 #      mrustc     bouw bin/mrustc.exe
 #      minicargo  bouw bin/minicargo.exe
 #      rustsrc    download + uitpakken rustc-1.90.0-src (alleen library/ en vendor/)
-#                 en os2/patches/rustc-<versie>-os2.patch toepassen
+#                 en de patches os2/patches/rustc-<versie>-os2*.patch en
+#                 libc-<versie>-os2.patch (vendor/libc) toepassen
 #      core       bouw libcore voor target i686-pc-os2
 #      hello      no_std-test: Rust-functies aanroepen vanuit een C-programma
 #      alloc      bouw liballoc (+ compiler_builtins) en test Vec/String vanuit C
+#      std        bouw libstd (+ libc-crate voor OS/2) en een gewoon Rust-programma
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -32,7 +34,7 @@
 
 set -u
 
-KIT_VERSION=v008
+KIT_VERSION=v009
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -242,16 +244,40 @@ step_minicargo() {
     say "bin/minicargo.exe klaar"
 }
 
-# OS/2-patch voor de Rust-bibliotheken (idempotent)
-patch_rustsrc() {
-    _rp=$KIT_DIR/patches/rustc-$RUSTC_VERSION-os2.patch
-    [ -f "$_rp" ] || return 0
-    if (cd "$RUSTCSRC" && patch -p1 -R -s -f --dry-run < "$_rp" > /dev/null 2>&1); then
-        echo "    al aanwezig: $(basename "$_rp")"
+# Een patch toepassen in map $1 (idempotent)
+apply_patch_in() {
+    _dir=$1; _pf=$2
+    if (cd "$_dir" && patch -p1 -R -s -f --dry-run < "$_pf" > /dev/null 2>&1); then
+        echo "    al aanwezig: $(basename "$_pf")"
     else
-        (cd "$RUSTCSRC" && patch -p1 -N < "$_rp") || die "$(basename "$_rp") past niet"
-        say "toegepast: $(basename "$_rp")"
+        (cd "$_dir" && patch -p1 -N < "$_pf") || die "$(basename "$_pf") past niet in $_dir"
+        say "toegepast: $(basename "$_pf")"
     fi
+}
+
+# De map van een vendored crate vinden (naam + versie uit Cargo.toml)
+vendor_dir_of() {
+    for _d in "$RUSTCSRC"/vendor/$1-$2 "$RUSTCSRC"/vendor/$1 "$RUSTCSRC"/vendor/$1-*; do
+        [ -f "$_d/Cargo.toml" ] || continue
+        if grep -q "^version = \"$2\"" "$_d/Cargo.toml"; then
+            echo "$_d"; return 0
+        fi
+    done
+    return 1
+}
+
+# OS/2-patches voor de Rust-bibliotheken en de libc-crate (idempotent)
+patch_rustsrc() {
+    for _rp in "$KIT_DIR"/patches/rustc-$RUSTC_VERSION-os2*.patch; do
+        [ -f "$_rp" ] || continue
+        apply_patch_in "$RUSTCSRC" "$_rp"
+    done
+    for _lp in "$KIT_DIR"/patches/libc-*-os2.patch; do
+        [ -f "$_lp" ] || continue
+        _lv=$(basename "$_lp" | sed 's/^libc-\(.*\)-os2\.patch$/\1/')
+        _ld=$(vendor_dir_of libc "$_lv") || die "vendor/libc $_lv niet gevonden in $RUSTCSRC/vendor"
+        apply_patch_in "$_ld" "$_lp"
+    done
 }
 
 step_rustsrc() {
@@ -358,6 +384,49 @@ step_alloc() {
     fi
 }
 
+step_std() {
+    need_root
+    [ -f "$MRUSTC_EXE" ] || die "eerst: mrustc"
+    [ -f "$MINICARGO_EXE" ] || die "eerst: minicargo"
+    [ -f "$RUSTCSRC/library/std/src/lib.rs" ] || die "eerst: rustsrc"
+    patch_rustsrc
+    fix_stdatomic
+    mkdir -p "$OUTDIR"
+
+    # librust_os2.a: functies die kLIBC mist (de libc-crate linkt ermee)
+    say "librust_os2.a bouwen (support/rust_os2_compat.c)"
+    run_logged std-compat sh -c "$CC_OS2 -O2 -c '$KIT_DIR/support/rust_os2_compat.c' -o '$OUTDIR/rust_os2_compat.o' && \
+        rm -f '$OUTDIR/librust_os2.a' && ar rcs '$OUTDIR/librust_os2.a' '$OUTDIR/rust_os2_compat.o'"
+
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    say "libstd bouwen (dit duurt lang: std is veel groter dan core)"
+    STD_ENV_ARCH=x86; export STD_ENV_ARCH
+    run_logged std "$MINICARGO_EXE" $_j \
+        --vendor-dir "$RUSTCSRC/vendor" \
+        --script-overrides "script-overrides/stable-$RUSTC_VERSION-linux" \
+        --manifest-overrides "rustc-$RUSTC_VERSION-overrides.toml" \
+        --output-dir "$OUTDIR" \
+        --target $TARGET \
+        "$RUSTCSRC/library/std"
+    [ -f "$OUTDIR/libstd.rlib.o" ] || die "$OUTDIR/libstd.rlib.o ontbreekt"
+    _libc=$(ls "$OUTDIR"/liblibc-*.rlib 2>/dev/null | head -n 1)
+    [ -n "$_libc" ] || die "liblibc-*.rlib ontbreekt in $OUTDIR"
+
+    say "hello_std.rs -> programma (mrustc)"
+    run_logged std-rust "$MRUSTC_EXE" "$KIT_DIR/test/hello_std.rs" \
+        --target $TARGET --crate-type bin --crate-name hello_std -O \
+        -L "$OUTDIR" --extern libc="$_libc" -o "$OUTDIR/hello_std.exe" \
+        -C emit-build-command="$OUTDIR/hello_std_build.txt"
+    say "compileren en linken (libstd + pthread + socket + cx + rust_os2)"
+    run_logged std-link sh -c "$(cat "$OUTDIR/hello_std_build.txt")"
+    say "uitvoeren:"
+    if "$OUTDIR/hello_std.exe" een twee; then
+        say "GELUKT - Rust std draait op OS/2"
+    else
+        die "hello_std.exe gaf een fout terug"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
 [ $# -ge 1 ] || { sed -n '2,30p' "$0"; exit 1; }
 case "$1" in
@@ -369,8 +438,9 @@ case "$1" in
     core)      step_core ;;
     hello)     step_hello ;;
     alloc)     step_alloc ;;
+    std)       step_std ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
-                   && step_rustsrc && step_core && step_hello && step_alloc ;;
+                   && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;
     *)         die "onbekende stap '$1' (zie: sh os2/build-os2.sh)" ;;
 esac

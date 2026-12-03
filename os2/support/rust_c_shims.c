@@ -9,6 +9,7 @@
  *   - __rust_alloc / _dealloc / _realloc / _alloc_zeroed  (global allocator)
  *   - __rust_alloc_error_handler (+ _should_panic_v2)
  *   - __rust_no_alloc_shim_is_unstable_v2
+ *   - mrustc_panic_target / mrustc_panic_value (TLS voor catch_unwind)
  *
  * Op OS/2 krijgen deze C-namen automatisch een '_' ervoor, wat precies is
  * wat de door mrustc gegenereerde code verwacht.
@@ -17,9 +18,16 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <setjmp.h>
 
 /* malloc() levert op 32-bit minstens 8-byte uitlijning */
 #define MIN_ALIGN 8
+
+/* ---- mrustc panic state (TLS) ---------------------------------------
+ * mrustc implements catch_unwind with setjmp/longjmp; these two variables
+ * are normally emitted into the main executable by mrustc. */
+__thread jmp_buf *mrustc_panic_target;
+__thread void *mrustc_panic_value;
 
 /* ---- panic ---------------------------------------------------------- */
 void panic_impl(const void *info)

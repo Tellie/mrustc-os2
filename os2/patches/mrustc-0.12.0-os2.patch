@@ -39,7 +39,7 @@ index b2d48a4..0ed0fc7 100644
          #else
          # define EXESUF ""
 diff --git a/src/trans/codegen_c.cpp b/src/trans/codegen_c.cpp
-index 77d82c3..003ecab 100644
+index 77d82c3..a8b398a 100644
 --- a/src/trans/codegen_c.cpp
 +++ b/src/trans/codegen_c.cpp
 @@ -1324,7 +1324,9 @@ namespace {
@@ -71,6 +71,16 @@ index 77d82c3..003ecab 100644
                          m_of << " asm(\"_" << item.m_linkage.name << "\")";
                      else
                          m_of << " asm(\"" << item.m_linkage.name << "\")";
+@@ -6502,6 +6504,9 @@ namespace {
+             else if( name == "arith_offset" ) { // addition, with no requirements
+                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " + "; emit_param(e.args.at(1));
+             }
++            else if( name == "ptr_mask" ) {  // `ptr & mask`, keeping provenance (used by std's queue-based Once/RwLock)
++                emit_lvalue(e.ret_val); m_of << " = (void*)( (uintptr_t)"; emit_param(e.args.at(0)); m_of << " & "; emit_param(e.args.at(1)); m_of << " )";
++            }
+             else if( name == "ptr_offset_from" ) {  // effectively subtraction
+                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " - "; emit_param(e.args.at(1));
+             }
 diff --git a/src/trans/target.cpp b/src/trans/target.cpp
 index b864d2b..6f24d21 100644
 --- a/src/trans/target.cpp
