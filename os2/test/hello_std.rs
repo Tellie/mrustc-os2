@@ -73,7 +73,9 @@ fn main() {
     thread::sleep(Duration::from_millis(50));
     let dt = t0.elapsed();
     println!("  sleep(50ms) duurde {:?}", dt);
-    check("Instant / thread::sleep", dt >= Duration::from_millis(40), &mut fails);
+    // De OS/2-milliseconde-teller loopt in stappen van een timer-tick
+    // (vaak ~32 ms), dus ruime marge.
+    check("Instant / thread::sleep", dt >= Duration::from_millis(20) && dt < Duration::from_secs(2), &mut fails);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())

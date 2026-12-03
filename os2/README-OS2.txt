@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v010
+mrustc voor OS/2 / ArcaOS - bouwkit v011
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -138,6 +138,12 @@ Bekende aandachtspunten
   threads, Mutex, env en (IPv4-)sockets wel.
 - Bestanden opent std op OS/2 binair (O_BINARY); anders vertaalt kLIBC
   \n naar \r\n (v010).
+- Tijd (v011): CLOCK_MONOTONIC van kLIBC (DosTmrQueryTime) liep op een
+  HP Victus ~10000x te langzaam. Instant gebruikt daarom de OS/2-
+  millisecondeteller (QSV_MS_COUNT, via rust_os2_compat.c); resolutie is
+  een timer-tick.
+- Patches worden bijgehouden in .os2-patches-applied (in de broncodemap
+  en in vendor/libc-*), zodat fix-patches op hetzelfde bestand kunnen.
 - De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,
   socket en cx (libcx). Die moeten dus aanwezig zijn (RPM: pthread-devel,
   libcx-devel).

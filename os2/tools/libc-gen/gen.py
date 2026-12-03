@@ -392,6 +392,9 @@ extern "C" {}
 extern "C" {
     // kLIBC
     pub fn _errno() -> *mut c_int;
+    // CLOCK_MONOTONIC from kLIBC can run far too slowly on modern hardware;
+    // rust_os2_compat.c provides a millisecond-counter based replacement.
+    #[link_name = "rust_os2_clock_gettime"]
     pub fn clock_gettime(clk_id: clockid_t, tp: *mut crate::timespec) -> c_int;
     pub fn clock_getres(clk_id: clockid_t, tp: *mut crate::timespec) -> c_int;
     pub fn nanosleep(rqtp: *const crate::timespec, rmtp: *mut crate::timespec) -> c_int;

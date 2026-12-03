@@ -8,7 +8,10 @@
 /* f128 stubs below intentionally differ from gcc's _Float128 builtins */
 #pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
 #define INCL_DOSPROCESS
+#define INCL_DOSMISC
+#define INCL_DOSPROFILE
 #include <os2.h>
+#include <sys/smutex.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,6 +20,56 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+/* ---- time.h: CLOCK_MONOTONIC ---------------------------------------
+ * kLIBC's CLOCK_MONOTONIC is based on DosTmrQueryTime(). On some modern
+ * machines that timer runs far too slowly (seen: ~10000x), which breaks
+ * Instant/elapsed. The libc crate therefore calls this function instead
+ * (link_name), which uses the system millisecond counter (QSV_MS_COUNT),
+ * extended to 64 bits so it survives the 49.7-day wrap-around. */
+static _smutex mono_lock;
+static uint32_t mono_last;
+static uint64_t mono_high;
+
+static uint64_t mono_ms(void)
+{
+    ULONG now = 0;
+    uint64_t r;
+    DosQuerySysInfo(QSV_MS_COUNT, QSV_MS_COUNT, &now, sizeof(now));
+    _smutex_request(&mono_lock);
+    if ((uint32_t)now < mono_last)
+        mono_high += (uint64_t)1 << 32;
+    mono_last = (uint32_t)now;
+    r = mono_high | (uint32_t)now;
+    _smutex_release(&mono_lock);
+    return r;
+}
+
+int rust_os2_clock_gettime(clockid_t clk, struct timespec *tp)
+{
+    if (clk == CLOCK_MONOTONIC) {
+        uint64_t ms = mono_ms();
+        if (tp) {
+            tp->tv_sec = (time_t)(ms / 1000);
+            tp->tv_nsec = (long)(ms % 1000) * 1000000L;
+        }
+        return 0;
+    }
+    return clock_gettime(clk, tp);
+}
+
+/* For os2/test/diag_std.rs: raw timer values */
+void rust_os2_diag_timer(uint32_t *tmr_freq, uint64_t *tmr_ticks, uint32_t *ms_count)
+{
+    ULONG f = 0, ms = 0;
+    QWORD q;
+    DosTmrQueryFreq(&f);
+    DosTmrQueryTime(&q);
+    DosQuerySysInfo(QSV_MS_COUNT, QSV_MS_COUNT, &ms, sizeof(ms));
+    *tmr_freq = f;
+    *tmr_ticks = ((uint64_t)q.ulHi << 32) | q.ulLo;
+    *ms_count = ms;
+}
 
 /* ---- sched.h ------------------------------------------------------- */
 int sched_yield(void)

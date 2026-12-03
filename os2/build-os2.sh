@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v010
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v011
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -35,7 +35,7 @@
 
 set -u
 
-KIT_VERSION=v010
+KIT_VERSION=v011
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -245,14 +245,21 @@ step_minicargo() {
     say "bin/minicargo.exe klaar"
 }
 
-# Een patch toepassen in map $1 (idempotent)
+# Een patch toepassen in map $1 (idempotent). Toegepaste patches worden
+# bijgehouden in $1/.os2-patches-applied, omdat een latere fix-patch
+# hetzelfde bestand kan wijzigen (dan werkt de omgekeerde test niet meer).
 apply_patch_in() {
-    _dir=$1; _pf=$2
-    if (cd "$_dir" && patch -p1 -R -s -f --dry-run < "$_pf" > /dev/null 2>&1); then
-        echo "    al aanwezig: $(basename "$_pf")"
+    _dir=$1; _pf=$2; _pn=$(basename "$2")
+    _mark=$_dir/.os2-patches-applied
+    if [ -f "$_mark" ] && grep -qx "$_pn" "$_mark"; then
+        echo "    al aanwezig: $_pn"
+    elif (cd "$_dir" && patch -p1 -R -s -f --dry-run < "$_pf" > /dev/null 2>&1); then
+        echo "$_pn" >> "$_mark"
+        echo "    al aanwezig: $_pn"
     else
-        (cd "$_dir" && patch -p1 -N < "$_pf") || die "$(basename "$_pf") past niet in $_dir"
-        say "toegepast: $(basename "$_pf")"
+        (cd "$_dir" && patch -p1 -N < "$_pf") || die "$_pn past niet in $_dir"
+        echo "$_pn" >> "$_mark"
+        say "toegepast: $_pn"
     fi
 }
 
@@ -273,9 +280,9 @@ patch_rustsrc() {
         [ -f "$_rp" ] || continue
         apply_patch_in "$RUSTCSRC" "$_rp"
     done
-    for _lp in "$KIT_DIR"/patches/libc-*-os2.patch; do
+    for _lp in "$KIT_DIR"/patches/libc-*-os2.patch "$KIT_DIR"/patches/libc-*-os2-*.patch; do
         [ -f "$_lp" ] || continue
-        _lv=$(basename "$_lp" | sed 's/^libc-\(.*\)-os2\.patch$/\1/')
+        _lv=$(basename "$_lp" | sed 's/^libc-\([0-9.]*\)-os2.*\.patch$/\1/')
         _ld=$(vendor_dir_of libc "$_lv") || die "vendor/libc $_lv niet gevonden in $RUSTCSRC/vendor"
         apply_patch_in "$_ld" "$_lp"
     done

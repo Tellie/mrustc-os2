@@ -2,8 +2,33 @@
 // gebruikt. Print ruwe returncodes zodat afwijkingen zichtbaar worden.
 extern crate libc;
 
+use std::cell::Cell;
 use std::mem::MaybeUninit;
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+extern "C" {
+    // os2/support/rust_os2_compat.c
+    fn rust_os2_diag_timer(tmr_freq: *mut u32, tmr_ticks: *mut u64, ms_count: *mut u32);
+}
+
+thread_local! {
+    static TL: Cell<u32> = Cell::new(1);
+}
+static CHILD_TL: AtomicU32 = AtomicU32::new(0);
+static CHILD_SETSPEC: AtomicI32 = AtomicI32::new(-1);
+static KEY: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn child_plain(arg: *mut libc::c_void) -> *mut libc::c_void {
+    unsafe { *(arg as *mut u32) = 42 };
+    arg
+}
+extern "C" fn child_tls(_arg: *mut libc::c_void) -> *mut libc::c_void {
+    CHILD_TL.store(TL.with(|v| v.get()), Ordering::SeqCst);
+    let r = unsafe { libc::pthread_setspecific(KEY.load(Ordering::SeqCst) as libc::pthread_key_t, 0x55 as *const _) };
+    CHILD_SETSPEC.store(r, Ordering::SeqCst);
+    std::ptr::null_mut()
+}
 
 fn ts_ns(t: &libc::timespec) -> i64 {
     t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64
@@ -29,6 +54,19 @@ fn main() {
         println!("  t0 = {}s {}ns", t0.tv_sec, t0.tv_nsec);
         println!("  t1 = {}s {}ns", t1.tv_sec, t1.tv_nsec);
         println!("  verschil = {} us (verwacht ~50000)", (ts_ns(&t1) - ts_ns(&t0)) / 1000);
+    }
+
+    println!("== OS/2-timers rond nanosleep(50ms)");
+    unsafe {
+        let (mut f0, mut t0, mut m0) = (0u32, 0u64, 0u32);
+        let (mut f1, mut t1, mut m1) = (0u32, 0u64, 0u32);
+        rust_os2_diag_timer(&mut f0, &mut t0, &mut m0);
+        let mut req = libc::timespec { tv_sec: 0, tv_nsec: 50_000_000 };
+        libc::nanosleep(&req, &mut req);
+        rust_os2_diag_timer(&mut f1, &mut t1, &mut m1);
+        println!("  DosTmrQueryFreq = {} Hz", f0);
+        println!("  DosTmrQueryTime: {} -> {} (verschil {} ticks)", t0, t1, t1.wrapping_sub(t0));
+        println!("  QSV_MS_COUNT:    {} -> {} (verschil {} ms, verwacht ~50)", m0, m1, m1.wrapping_sub(m0));
     }
 
     println!("== Instant + thread::sleep");
@@ -74,8 +112,37 @@ fn main() {
         println!("  pthread_getspecific      = {:p}", libc::pthread_getspecific(key));
     }
 
+    println!("== ruwe pthread_create + join");
+    unsafe {
+        let mut val: u32 = 0;
+        let mut t: libc::pthread_t = std::mem::zeroed();
+        let rc = libc::pthread_create(&mut t, std::ptr::null(), child_plain, &mut val as *mut u32 as *mut _);
+        println!("  pthread_create = {}", rc);
+        let rj = libc::pthread_join(t, std::ptr::null_mut());
+        println!("  pthread_join   = {}  (waarde uit thread = {}, verwacht 42)", rj, val);
+    }
+
+    println!("== thread_local! en pthread-keys in een tweede thread");
+    TL.with(|v| v.set(7));
+    unsafe {
+        let mut key: libc::pthread_key_t = 0;
+        println!("  pthread_key_create = {} (key={})", libc::pthread_key_create(&mut key, None), key);
+        KEY.store(key as u32, Ordering::SeqCst);
+        let mut t: libc::pthread_t = std::mem::zeroed();
+        let rc = libc::pthread_create(&mut t, std::ptr::null(), child_tls, std::ptr::null_mut());
+        let rj = libc::pthread_join(t, std::ptr::null_mut());
+        println!("  create={} join={}", rc, rj);
+    }
+    println!("  thread_local in hoofdthread = {} (gezet op 7)", TL.with(|v| v.get()));
+    println!("  thread_local in 2e thread   = {} (verwacht 1; 7 = TLS wordt GEDEELD)", CHILD_TL.load(Ordering::SeqCst));
+    println!("  pthread_setspecific in 2e thread = {} (verwacht 0)", CHILD_SETSPEC.load(Ordering::SeqCst));
+
     println!("== thread::spawn");
-    let h = std::thread::spawn(|| 42);
+    let h = std::thread::spawn(|| {
+        println!("  (kind-thread draait)");
+        42
+    });
+    println!("  spawn gelukt, nu join");
     println!("  join = {:?}", h.join());
     println!("klaar");
 }
