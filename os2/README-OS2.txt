@@ -94,7 +94,7 @@ alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
 
 
-ClamAV 1.4.7 - het Rust-deel (kit v015, v016)
+ClamAV 1.4.7 - het Rust-deel (kit v015-v017)
 --------------------------------------
 Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
 

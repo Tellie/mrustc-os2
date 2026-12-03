@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v016
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v017
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -38,7 +38,7 @@
 
 set -u
 
-KIT_VERSION=v016
+KIT_VERSION=v017
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -501,17 +501,13 @@ step_clamav() {
     fi
 
     # 3. OS/2-patch voor ClamAV's Rust-code en vendored crates
-    #    Sommige vendored bestanden hebben CRLF-regeleinden; de patch heeft LF.
-    #    Zet de bestanden die de patch raakt eerst om naar LF.
-    if [ ! -f "$CLAMAVSRC/.os2-crlf-done" ]; then
-        for _f in $(sed -n 's|^+++ b/||p' "$_cp" | tr -d '\r'); do
-            if [ -f "$CLAMAVSRC/$_f" ] && grep -q "$(printf '\r')" "$CLAMAVSRC/$_f"; then
-                echo "    CRLF -> LF: $_f"
-                sed 's/\r$//' "$CLAMAVSRC/$_f" > "$CLAMAVSRC/$_f.lf" && mv -f "$CLAMAVSRC/$_f.lf" "$CLAMAVSRC/$_f"
-            fi
-        done
-        : > "$CLAMAVSRC/.os2-crlf-done"
-    fi
+    #    Twee vendored bestanden hebben CRLF-regeleinden in de tarball; die
+    #    worden in hun geheel vervangen (een patch faalt daar op OS/2).
+    for _f in bytemuck/src/checked.rs rustfft/build.rs; do
+        cp -f "$KIT_DIR/clamav/replace/$_f" "$CLAMAVSRC/.cargo/vendor/$_f" \
+            || die "vervangen van .cargo/vendor/$_f mislukt"
+        echo "    vervangen: .cargo/vendor/$_f"
+    done
     apply_patch_in "$CLAMAVSRC" "$_cp"
 
     # 4. proc_macro-bibliotheek van mrustc (nodig voor thiserror, paste, ...)
