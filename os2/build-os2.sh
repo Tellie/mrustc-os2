@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v017
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v018
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -38,7 +38,7 @@
 
 set -u
 
-KIT_VERSION=v017
+KIT_VERSION=v018
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -519,8 +519,11 @@ step_clamav() {
 
     # 5. libclamav_rust en alle afhankelijkheden
     say "libclamav_rust bouwen (~100 crates; image/tiff/moxcms zijn groot - reken op uren)"
+    # build-scripts die `rustc` willen starten krijgen een vaste uitvoer
+    # (std kan op OS/2 nog geen processen starten); zie script-overrides\README.txt
     run_logged clamav-rust "$MINICARGO_EXE" $_j \
         --vendor-dir "$CLAMAVSRC/.cargo/vendor" \
+        --script-overrides "$KIT_DIR/clamav/script-overrides" \
         --output-dir "$OUTDIR" \
         "$CLAMAVSRC/libclamav_rust"
     [ -f "$OUTDIR/libclamav_rust.rlib.o" ] || die "$OUTDIR/libclamav_rust.rlib.o ontbreekt"

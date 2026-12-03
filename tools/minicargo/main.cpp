@@ -269,7 +269,7 @@ int main(int argc, const char* argv[])
             }
 
             // TODO: Pass lockfile here, instead of doing two passes
-            m.load_dependencies(repo, !bs_override_dir.is_valid(), /*include_dev=*/opts.test);
+            m.load_dependencies(repo, /*include_build=*/true /* OS/2 port: per-crate overrides */, /*include_dev=*/opts.test);
         }
 
         // 3. Build dependency tree and build program.

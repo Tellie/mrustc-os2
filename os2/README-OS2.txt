@@ -37,6 +37,7 @@ os2\tools\libc-gen\                   generator voor die libc-module (Linux)
 os2\patches\fix-007-clamav.patch      mrustc-fixes die ClamAV nodig had (v015)
 os2\patches\clamav-1.4.7-os2-rust.patch  ClamAV 1.4.7: Rust-deel + vendored
                                       crates aangepast voor OS/2/mrustc
+os2\clamav\script-overrides\        vaste uitvoer voor build-scripts (v018)
 os2\clamav\clamav_rust.h              C-header van libclamav_rust (cbindgen,
                                       vooraf op Linux gemaakt)
 os2\support\rust_std_shims.c          C-kant voor Rust+std in een C-programma
@@ -94,7 +95,7 @@ alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
 
 
-ClamAV 1.4.7 - het Rust-deel (kit v015-v017)
+ClamAV 1.4.7 - het Rust-deel (kit v015-v018)
 --------------------------------------
 Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
 
@@ -117,6 +118,14 @@ evidence-API, foutmeldingen, en een fuzzy hash van een PNG en een BMP via
 de image-crate (vergeleken met een rustc-build op Linux).
 Linken van eigen C-code: libclamav_rust.a -lrust_os2 -lpthread -lsocket
 -lcx -lm (met g++ of met -lgcc_eh).
+
+Build-scripts (v018): std kan op OS/2 nog geen processen starten. Scripts
+die `rustc --version` of een testcompilatie draaien (libc, num-traits,
+proc-macro2, thiserror, paste, syn, generic-array, crc32fast) krijgen
+daarom een vaste uitvoer uit os2\clamav\script-overrides\. Daarvoor
+gebruikt minicargo een override nu per crate (fix-008); andere scripts
+(typenum, rustfft, clamav_rust) draaien gewoon.
+Komend van v017: os2\build-os2.cmd patch, dan minicargo, dan clamav.
 
 Let op:
 - De C-code van sommige crates is groot (image ~78 MB, moxcms ~52 MB,

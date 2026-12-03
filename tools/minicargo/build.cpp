@@ -330,7 +330,7 @@ BuildList::BuildList(const PackageManifest& manifest, const BuildOptions& opts):
     };
     bool cross_compiling = (opts.target_name != nullptr);
     ListBuilder b;
-    b.add_dependencies(manifest, 0, !opts.build_script_overrides.is_valid(), !cross_compiling);
+    b.add_dependencies(manifest, 0, true /* OS/2 port: overrides are per crate now */, !cross_compiling);
     if( manifest.has_library() )
     {
         b.m_list.push_back({ &manifest, !cross_compiling, 0 });
@@ -341,7 +341,7 @@ BuildList::BuildList(const PackageManifest& manifest, const BuildOptions& opts):
             if( !dep.is_disabled() )
             {
                 DEBUG(manifest.name() << ": Dependency " << dep.name());
-                b.add_package(dep.get_package(), 1, !opts.build_script_overrides.is_valid(), !cross_compiling);
+                b.add_package(dep.get_package(), 1, true /* OS/2 port: overrides are per crate now */, !cross_compiling);
             }
         });
     }
@@ -406,10 +406,11 @@ bool BuildList::build(BuildOptions opts, unsigned num_jobs, bool dry_run)
         {
             if( p.build_script() != "" )
             {
-                if( build_script_overrides.is_valid() )
+                // OS/2 port: use an override only when the file exists for this crate,
+                // otherwise build and run the real build script.
+                if( build_script_overrides.is_valid() && ::std::ifstream( (build_script_overrides / "build_" + p.name().c_str() + ".txt").str() ).good() )
                 {
                     auto override_file = build_script_overrides / "build_" + p.name().c_str() + ".txt";
-                    // TODO: Should this test if it exists? or just assume and let it error?
 
                     build_script = override_file;
                     const_cast<PackageManifest&>(p).load_build_script( build_script.str() );

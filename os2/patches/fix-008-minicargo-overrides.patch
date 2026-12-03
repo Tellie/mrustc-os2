@@ -1,0 +1,49 @@
+diff --git a/tools/minicargo/build.cpp b/tools/minicargo/build.cpp
+index 04ffd8c3..7505914f 100644
+--- a/tools/minicargo/build.cpp
++++ b/tools/minicargo/build.cpp
+@@ -330,7 +330,7 @@ BuildList::BuildList(const PackageManifest& manifest, const BuildOptions& opts):
+     };
+     bool cross_compiling = (opts.target_name != nullptr);
+     ListBuilder b;
+-    b.add_dependencies(manifest, 0, !opts.build_script_overrides.is_valid(), !cross_compiling);
++    b.add_dependencies(manifest, 0, true /* OS/2 port: overrides are per crate now */, !cross_compiling);
+     if( manifest.has_library() )
+     {
+         b.m_list.push_back({ &manifest, !cross_compiling, 0 });
+@@ -341,7 +341,7 @@ BuildList::BuildList(const PackageManifest& manifest, const BuildOptions& opts):
+             if( !dep.is_disabled() )
+             {
+                 DEBUG(manifest.name() << ": Dependency " << dep.name());
+-                b.add_package(dep.get_package(), 1, !opts.build_script_overrides.is_valid(), !cross_compiling);
++                b.add_package(dep.get_package(), 1, true /* OS/2 port: overrides are per crate now */, !cross_compiling);
+             }
+         });
+     }
+@@ -406,10 +406,11 @@ bool BuildList::build(BuildOptions opts, unsigned num_jobs, bool dry_run)
+         {
+             if( p.build_script() != "" )
+             {
+-                if( build_script_overrides.is_valid() )
++                // OS/2 port: use an override only when the file exists for this crate,
++                // otherwise build and run the real build script.
++                if( build_script_overrides.is_valid() && ::std::ifstream( (build_script_overrides / "build_" + p.name().c_str() + ".txt").str() ).good() )
+                 {
+                     auto override_file = build_script_overrides / "build_" + p.name().c_str() + ".txt";
+-                    // TODO: Should this test if it exists? or just assume and let it error?
+ 
+                     build_script = override_file;
+                     const_cast<PackageManifest&>(p).load_build_script( build_script.str() );
+diff --git a/tools/minicargo/main.cpp b/tools/minicargo/main.cpp
+index 3b6f9836..1703e7a3 100644
+--- a/tools/minicargo/main.cpp
++++ b/tools/minicargo/main.cpp
+@@ -269,7 +269,7 @@ int main(int argc, const char* argv[])
+             }
+ 
+             // TODO: Pass lockfile here, instead of doing two passes
+-            m.load_dependencies(repo, !bs_override_dir.is_valid(), /*include_dev=*/opts.test);
++            m.load_dependencies(repo, /*include_build=*/true /* OS/2 port: per-crate overrides */, /*include_dev=*/opts.test);
+         }
+ 
+         // 3. Build dependency tree and build program.
