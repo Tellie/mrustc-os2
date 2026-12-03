@@ -6504,6 +6504,9 @@ namespace {
             else if( name == "arith_offset" ) { // addition, with no requirements
                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " + "; emit_param(e.args.at(1));
             }
+            else if( name == "ptr_mask" ) {  // `ptr & mask`, keeping provenance (used by std's queue-based Once/RwLock)
+                emit_lvalue(e.ret_val); m_of << " = (void*)( (uintptr_t)"; emit_param(e.args.at(0)); m_of << " & "; emit_param(e.args.at(1)); m_of << " )";
+            }
             else if( name == "ptr_offset_from" ) {  // effectively subtraction
                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " - "; emit_param(e.args.at(1));
             }
