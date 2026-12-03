@@ -674,35 +674,37 @@ Token Lexer::getTokenInt()
                     ch = this->getc();
                 }
                 unsigned int level = 0;
+                // OS/2 port fix: re-examine the character that follows a `/` or `*`
+                // so that `**/` (and `//*`) terminate/nest correctly.
                 while(true)
                 {
                     if( ch == '/' ) {
-                        str += ch;
                         ch = this->getc();
                         if( ch == '*' ) {
                             level ++;
-                        }
-                        str += ch;
-                    }
-                    else {
-                        if( ch == '*' ) {
+                            str += "/*";
                             ch = this->getc();
-                            if( ch == '/' ) {
-                                if( level == 0 )
-                                    break;
-                                level --;
-                                str.push_back('*');
-                                str.push_back('/');
-                            }
-                            else {
-                                str.push_back('*');
-                                str += ch;
-                            }
                         }
                         else {
-                            str += ch;
+                            str.push_back('/');
                         }
+                        continue;
                     }
+                    if( ch == '*' ) {
+                        ch = this->getc();
+                        if( ch == '/' ) {
+                            if( level == 0 )
+                                break;
+                            level --;
+                            str += "*/";
+                            ch = this->getc();
+                        }
+                        else {
+                            str.push_back('*');
+                        }
+                        continue;
+                    }
+                    str += ch;
                     ch = this->getc();
                 }
                 if( is_doc || is_pdoc )

@@ -34,6 +34,13 @@ os2\patches\rustc-1.90.0-os2*.patch   patches op de Rust-bibliotheken (std,
                                       unwind, backtrace, compiler_builtins)
 os2\patches\libc-0.2.174-os2.patch    OS/2-module voor de libc-crate (vendor/)
 os2\tools\libc-gen\                   generator voor die libc-module (Linux)
+os2\patches\fix-007-clamav.patch      mrustc-fixes die ClamAV nodig had (v015)
+os2\patches\clamav-1.4.7-os2-rust.patch  ClamAV 1.4.7: Rust-deel + vendored
+                                      crates aangepast voor OS/2/mrustc
+os2\clamav\clamav_rust.h              C-header van libclamav_rust (cbindgen,
+                                      vooraf op Linux gemaakt)
+os2\support\rust_std_shims.c          C-kant voor Rust+std in een C-programma
+os2\test\clamav_rust_test.c           test: ClamAV's Rust-functies vanuit C
 
 
 Voorbereiding
@@ -62,6 +69,7 @@ Bouwen (CMD.EXE)
    os2\build-os2.cmd alloc
    os2\build-os2.cmd std
    os2\build-os2.cmd diag          (diagnose, optioneel)
+   os2\build-os2.cmd clamav        (ClamAV 1.4.7, Rust-deel; zie onder)
 
 of alles in een keer:   os2\build-os2.cmd all
 
@@ -84,6 +92,50 @@ Instellingen (optioneel, met SET voor je het script start):
 "rustsrc" downloadt rustc-1.90.0-src.tar.gz (enkele honderden MB) en pakt
 alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
+
+
+ClamAV 1.4.7 - het Rust-deel (kit v015)
+--------------------------------------
+Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
+
+   os2\build-os2.cmd patch         (past fix-007-clamav.patch toe)
+   os2\build-os2.cmd mrustc        (nieuwe bin\mrustc.exe)
+   os2\build-os2.cmd minicargo     (nieuwe bin\minicargo.exe)
+   os2\build-os2.cmd clamav
+
+Hier GEEN "clean": de bestaande libcore/liballoc/libstd blijven bruikbaar,
+en dat scheelt uren.
+
+"clamav" downloadt clamav-1.4.7.tar.gz (of zet hem zelf in de mrustc-map),
+pakt uit naar clamav-1.4.7\, vervangt de libc-crate door de OS/2-versie,
+past os2\patches\clamav-1.4.7-os2-rust.patch toe, bouwt libproc_macro en
+daarna libclamav_rust met ca. 100 crates. Resultaat in output-os2-1.90.0\:
+   libclamav_rust.a    alle Rust-code incl. std + shims (statisch)
+   clamav_rust.h       de C-header die ClamAV's C-code verwacht
+Tot slot wordt os2\test\clamav_rust_test.c ermee gelinkt en gedraaid:
+evidence-API, foutmeldingen, en een fuzzy hash van een PNG en een BMP via
+de image-crate (vergeleken met een rustc-build op Linux).
+Linken van eigen C-code: libclamav_rust.a -lrust_os2 -lpthread -lsocket
+-lcx -lm (met g++ of met -lgcc_eh).
+
+Let op:
+- De C-code van sommige crates is groot (image ~78 MB, moxcms ~52 MB,
+  tegen libcore ~37 MB). gcc heeft daarvoor veel geheugen nodig. Gaat
+  het mis met "out of memory" of een crash van cc1, stuur dan de log.
+- Getest op Linux (cross): alle 102 crates compileren voor i686-pc-os2
+  en alle Rust-symbolen lossen op. Proc-macro's draaien op OS/2 voor het
+  eerst in deze stap (thiserror, paste, fax_derive, enum-primitive-derive).
+- Wat er in ClamAV's crates is aangepast (patch):
+  bytemuck (types expliciet), bytes (Bytes::from_owner uitgeschakeld),
+  hex (geen 2 GB-array op 32-bit), image-webp (closure -> lus),
+  onenote_parser (GUID's als string), rustfft (geen rustc-versiecheck),
+  tempfile (geen rustix; std::fs::rename), libclamav_rust (Cargo.toml:
+  path-dependency, rlib, zonder bindgen/cbindgen; build-os2.rs).
+- mrustc-fixes (fix-007): `**/` aan het eind van een doc-comment,
+  float-functies in const fn (f64::abs, ...), haakjes om een trait-bound,
+  DynMetadata bij MakeDst, "lifted" statics altijd uitgeven, minicargo
+  OUT_DIR bij cross-builds, en lifetime-controles van mrustc als
+  waarschuwing (rustc heeft die code al gecontroleerd).
 
 
 Wat de patch verandert

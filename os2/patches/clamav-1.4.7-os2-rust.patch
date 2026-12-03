@@ -1,0 +1,466 @@
+diff --git a/.cargo/vendor/bytemuck/src/checked.rs b/.cargo/vendor/bytemuck/src/checked.rs
+index 5e89133..4a6e531 100644
+--- a/.cargo/vendor/bytemuck/src/checked.rs
++++ b/.cargo/vendor/bytemuck/src/checked.rs
+@@ -245,7 +245,7 @@ impl From<crate::PodCastError> for CheckedCastError {
+ pub fn try_from_bytes<T: CheckedBitPattern>(
+   s: &[u8],
+ ) -> Result<&T, CheckedCastError> {
+-  let pod = crate::try_from_bytes(s)?;
++  let pod: &T::Bits = crate::try_from_bytes(s)?;
+ 
+   if <T as CheckedBitPattern>::is_valid_bit_pattern(pod) {
+     Ok(unsafe { &*(pod as *const <T as CheckedBitPattern>::Bits as *const T) })
+@@ -265,7 +265,7 @@ pub fn try_from_bytes<T: CheckedBitPattern>(
+ pub fn try_from_bytes_mut<T: CheckedBitPattern + NoUninit>(
+   s: &mut [u8],
+ ) -> Result<&mut T, CheckedCastError> {
+-  let pod = unsafe { internal::try_from_bytes_mut(s) }?;
++  let pod: &mut T::Bits = unsafe { internal::try_from_bytes_mut(s) }?;
+ 
+   if <T as CheckedBitPattern>::is_valid_bit_pattern(pod) {
+     Ok(unsafe { &mut *(pod as *mut <T as CheckedBitPattern>::Bits as *mut T) })
+@@ -283,7 +283,7 @@ pub fn try_from_bytes_mut<T: CheckedBitPattern + NoUninit>(
+ pub fn try_pod_read_unaligned<T: CheckedBitPattern>(
+   bytes: &[u8],
+ ) -> Result<T, CheckedCastError> {
+-  let pod = crate::try_pod_read_unaligned(bytes)?;
++  let pod: T::Bits = crate::try_pod_read_unaligned(bytes)?;
+ 
+   if <T as CheckedBitPattern>::is_valid_bit_pattern(&pod) {
+     Ok(unsafe { transmute!(pod) })
+@@ -307,7 +307,7 @@ pub fn try_pod_read_unaligned<T: CheckedBitPattern>(
+ pub fn try_cast<A: NoUninit, B: CheckedBitPattern>(
+   a: A,
+ ) -> Result<B, CheckedCastError> {
+-  let pod = crate::try_cast(a)?;
++  let pod: B::Bits = crate::try_cast(a)?;
+ 
+   if <B as CheckedBitPattern>::is_valid_bit_pattern(&pod) {
+     Ok(unsafe { transmute!(pod) })
+@@ -327,7 +327,7 @@ pub fn try_cast<A: NoUninit, B: CheckedBitPattern>(
+ pub fn try_cast_ref<A: NoUninit, B: CheckedBitPattern>(
+   a: &A,
+ ) -> Result<&B, CheckedCastError> {
+-  let pod = crate::try_cast_ref(a)?;
++  let pod: &B::Bits = crate::try_cast_ref(a)?;
+ 
+   if <B as CheckedBitPattern>::is_valid_bit_pattern(pod) {
+     Ok(unsafe { &*(pod as *const <B as CheckedBitPattern>::Bits as *const B) })
+@@ -346,7 +346,7 @@ pub fn try_cast_mut<
+ >(
+   a: &mut A,
+ ) -> Result<&mut B, CheckedCastError> {
+-  let pod = unsafe { internal::try_cast_mut(a) }?;
++  let pod: &mut B::Bits = unsafe { internal::try_cast_mut(a) }?;
+ 
+   if <B as CheckedBitPattern>::is_valid_bit_pattern(pod) {
+     Ok(unsafe { &mut *(pod as *mut <B as CheckedBitPattern>::Bits as *mut B) })
+@@ -374,7 +374,7 @@ pub fn try_cast_mut<
+ pub fn try_cast_slice<A: NoUninit, B: CheckedBitPattern>(
+   a: &[A],
+ ) -> Result<&[B], CheckedCastError> {
+-  let pod = crate::try_cast_slice(a)?;
++  let pod: &[B::Bits] = crate::try_cast_slice(a)?;
+ 
+   if pod.iter().all(|pod| <B as CheckedBitPattern>::is_valid_bit_pattern(pod)) {
+     Ok(unsafe {
+@@ -396,7 +396,7 @@ pub fn try_cast_slice_mut<
+ >(
+   a: &mut [A],
+ ) -> Result<&mut [B], CheckedCastError> {
+-  let pod = unsafe { internal::try_cast_slice_mut(a) }?;
++  let pod: &mut [B::Bits] = unsafe { internal::try_cast_slice_mut(a) }?;
+ 
+   if pod.iter().all(|pod| <B as CheckedBitPattern>::is_valid_bit_pattern(pod)) {
+     Ok(unsafe {
+diff --git a/.cargo/vendor/bytes/src/bytes.rs b/.cargo/vendor/bytes/src/bytes.rs
+index 441ca80..9bdb5d4 100644
+--- a/.cargo/vendor/bytes/src/bytes.rs
++++ b/.cargo/vendor/bytes/src/bytes.rs
+@@ -251,38 +251,10 @@ impl Bytes {
+     where
+         T: AsRef<[u8]> + Send + 'static,
+     {
+-        // Safety & Miri:
+-        // The ownership of `owner` is first transferred to the `Owned` wrapper and `Bytes` object.
+-        // This ensures that the owner is pinned in memory, allowing us to call `.as_ref()` safely
+-        // since the lifetime of the owner is controlled by the lifetime of the new `Bytes` object,
+-        // and the lifetime of the resulting borrowed `&[u8]` matches that of the owner.
+-        // Note that this remains safe so long as we only call `.as_ref()` once.
+-        //
+-        // There are some additional special considerations here:
+-        //   * We rely on Bytes's Drop impl to clean up memory should `.as_ref()` panic.
+-        //   * Setting the `ptr` and `len` on the bytes object last (after moving the owner to
+-        //     Bytes) allows Miri checks to pass since it avoids obtaining the `&[u8]` slice
+-        //     from a stack-owned Box.
+-        // More details on this: https://github.com/tokio-rs/bytes/pull/742/#discussion_r1813375863
+-        //                  and: https://github.com/tokio-rs/bytes/pull/742/#discussion_r1813316032
+-
+-        let owned = Box::into_raw(Box::new(Owned {
+-            ref_cnt: AtomicUsize::new(1),
+-            owner,
+-        }));
+-
+-        let mut ret = Bytes {
+-            ptr: NonNull::dangling().as_ptr(),
+-            len: 0,
+-            data: AtomicPtr::new(owned.cast()),
+-            vtable: &Owned::<T>::VTABLE,
+-        };
+-
+-        let buf = unsafe { &*owned }.owner.as_ref();
+-        ret.ptr = buf.as_ptr();
+-        ret.len = buf.len();
+-
+-        ret
++        // OS/2 port: mrustc cannot promote the generic Owned::<T>::VTABLE
++        // const to 'static. Not used by ClamAV's dependencies.
++        let _ = owner;
++        unimplemented!("Bytes::from_owner is not supported with mrustc")
+     }
+ 
+     /// Returns the number of bytes contained in this `Bytes`.
+@@ -1121,20 +1093,12 @@ impl<T> Owned<T> {
+ }
+ 
+ unsafe fn owned_clone<T>(data: &AtomicPtr<()>, ptr: *const u8, len: usize) -> Bytes {
+-    let owned = data.load(Ordering::Relaxed);
+-    let old_cnt = (*owned.cast::<AtomicUsize>()).fetch_add(1, Ordering::Relaxed);
+-    if old_cnt > usize::MAX >> 1 {
+-        crate::abort();
++        // OS/2 port: mrustc cannot promote the generic Owned::<T>::VTABLE
++        // const to 'static. Not used by ClamAV's dependencies.
++        let _ = (data, ptr, len);
++        unimplemented!("Bytes owner clone is not supported with mrustc")
+     }
+ 
+-    Bytes {
+-        ptr,
+-        len,
+-        data: AtomicPtr::new(owned as _),
+-        vtable: &Owned::<T>::VTABLE,
+-    }
+-}
+-
+ unsafe fn owned_to_vec<T>(data: &AtomicPtr<()>, ptr: *const u8, len: usize) -> Vec<u8> {
+     let slice = slice::from_raw_parts(ptr, len);
+     let vec = slice.to_vec();
+diff --git a/.cargo/vendor/hex/src/lib.rs b/.cargo/vendor/hex/src/lib.rs
+index ec48961..133951a 100644
+--- a/.cargo/vendor/hex/src/lib.rs
++++ b/.cargo/vendor/hex/src/lib.rs
+@@ -233,7 +233,14 @@ from_hex_array_impl! {
+ from_hex_array_impl! {
+     65536 131072 262144 524288 1048576 2097152 4194304 8388608
+     16777216 33554432 67108864 134217728 268435456 536870912
+-    1073741824 2147483648
++    1073741824
++}
++
++// OS/2 (mrustc, 32-bit): mrustc emits every impl, and a 2 GiB array type is
++// rejected by the C compiler on a 32-bit target.
++#[cfg(all(any(target_pointer_width = "32", target_pointer_width = "64"), not(target_os = "os2")))]
++from_hex_array_impl! {
++    2147483648
+ }
+ 
+ #[cfg(target_pointer_width = "64")]
+diff --git a/.cargo/vendor/image-webp/src/lossless_transform.rs b/.cargo/vendor/image-webp/src/lossless_transform.rs
+index 487a24e..3062366 100644
+--- a/.cargo/vendor/image-webp/src/lossless_transform.rs
++++ b/.cargo/vendor/image-webp/src/lossless_transform.rs
+@@ -484,8 +484,10 @@ fn apply_color_indexing_transform_small_table<const W_BITS: u8, const EXP_ENTRY_
+     // Precompute the full lookup table.
+     // Each of the 256 possible packed byte values maps to an array of RGBA pixels.
+     // The array type uses the const generic EXP_ENTRY_SIZE.
+-    let expanded_lookup_table_storage: Vec<[u8; EXP_ENTRY_SIZE]> = (0..256u16)
+-        .map(|packed_byte_value_u16| {
++    // OS/2 port: mrustc cannot use a const generic inside a closure, so use a loop.
++    let mut expanded_lookup_table_storage: Vec<[u8; EXP_ENTRY_SIZE]> = Vec::with_capacity(256);
++    for packed_byte_value_u16 in 0..256u16 {
++        {
+             let mut entry_pixels_array = [0u8; EXP_ENTRY_SIZE]; // Uses const generic
+             let packed_byte_value = packed_byte_value_u16 as u8;
+ 
+@@ -507,9 +509,9 @@ fn apply_color_indexing_transform_small_table<const W_BITS: u8, const EXP_ENTRY_
+                 entry_pixels_array[array_fill_offset..array_fill_offset + 4]
+                     .copy_from_slice(&color_source_array);
+             }
+-            entry_pixels_array
+-        })
+-        .collect();
++            expanded_lookup_table_storage.push(entry_pixels_array);
++        }
++    }
+ 
+     let expanded_lookup_table_array: &[[u8; EXP_ENTRY_SIZE]; 256] =
+         expanded_lookup_table_storage.as_slice().try_into().unwrap();
+diff --git a/.cargo/vendor/onenote_parser/src/macros.rs b/.cargo/vendor/onenote_parser/src/macros.rs
+index 22719bf..fd34bcc 100644
+--- a/.cargo/vendor/onenote_parser/src/macros.rs
++++ b/.cargo/vendor/onenote_parser/src/macros.rs
+@@ -1,17 +1,8 @@
+ macro_rules! guid {
+-    ({ $p0:tt - $p1:tt - $p2:tt - $p3:tt - $p4:tt }) => {
+-        crate::shared::guid::Guid::from_str(concat!(
+-            stringify!($p0),
+-            '-',
+-            stringify!($p1),
+-            '-',
+-            stringify!($p2),
+-            '-',
+-            stringify!($p3),
+-            '-',
+-            stringify!($p4),
+-        ))
+-        .unwrap()
++    // OS/2 port: mrustc cannot lex bare GUID tokens like `1A5A319C`, so
++    // GUIDs are written as string literals.
++    ($guid:literal) => {
++        crate::shared::guid::Guid::from_str($guid).unwrap()
+     };
+ }
+ 
+@@ -28,7 +19,7 @@ mod test {
+ 
+     #[test]
+     fn parse_guid() {
+-        let guid = guid!({1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4});
++        let guid = guid!("1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4");
+ 
+         assert_eq!(
+             guid,
+@@ -38,7 +29,7 @@ mod test {
+ 
+     #[test]
+     fn parse_exguid() {
+-        let guid = exguid!({{1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4}, 1});
++        let guid = exguid!({"1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4", 1});
+ 
+         assert_eq!(
+             guid,
+diff --git a/.cargo/vendor/onenote_parser/src/onenote/ink.rs b/.cargo/vendor/onenote_parser/src/onenote/ink.rs
+index f66c117..f9cb127 100644
+--- a/.cargo/vendor/onenote_parser/src/onenote/ink.rs
++++ b/.cargo/vendor/onenote_parser/src/onenote/ink.rs
+@@ -268,14 +268,14 @@ fn parse_ink_path(
+     let idx_x = props
+         .dimensions
+         .iter()
+-        .position(|d| d.id == guid!({598a6a8f-52c0-4ba0-93af-af357411a561}))
++        .position(|d| d.id == guid!("598a6a8f-52c0-4ba0-93af-af357411a561"))
+         .ok_or_else(|| {
+             ErrorKind::MalformedOneNoteData("ink stroke properties has no x dimension".into())
+         })?;
+     let idx_y = props
+         .dimensions
+         .iter()
+-        .position(|d| d.id == guid!({ b53f9f75 - 04e0 - 4498 - a7ee - c30dbb5a9011 }))
++        .position(|d| d.id == guid!("b53f9f75-04e0-4498-a7ee-c30dbb5a9011"))
+         .ok_or_else(|| {
+             ErrorKind::MalformedOneNoteData("ink stroke properties has no y dimension".into())
+         })?;
+diff --git a/.cargo/vendor/onenote_parser/src/onenote/mod.rs b/.cargo/vendor/onenote_parser/src/onenote/mod.rs
+index 8bcb62b..2c2d9bf 100644
+--- a/.cargo/vendor/onenote_parser/src/onenote/mod.rs
++++ b/.cargo/vendor/onenote_parser/src/onenote/mod.rs
+@@ -46,7 +46,7 @@ impl Parser {
+         let packaging = OneStorePackaging::parse(&mut Reader::new(data.as_slice()))?;
+         let store = parse_store(&packaging)?;
+ 
+-        if store.schema_guid() != guid!({E4DBFD38-E5C7-408B-A8A1-0E7B421E1F5F}) {
++        if store.schema_guid() != guid!("E4DBFD38-E5C7-408B-A8A1-0E7B421E1F5F") {
+             return Err(ErrorKind::NotATocFile {
+                 file: path.to_string_lossy().to_string(),
+             }
+@@ -84,7 +84,7 @@ impl Parser {
+         let packaging = OneStorePackaging::parse(&mut Reader::new(data))?;
+         let store = parse_store(&packaging)?;
+ 
+-        if store.schema_guid() != guid!({1F937CB4-B26F-445F-B9F8-17E20160E461}) {
++        if store.schema_guid() != guid!("1F937CB4-B26F-445F-B9F8-17E20160E461") {
+             return Err(ErrorKind::NotASectionFile {
+                 file: file_name.to_string_lossy().into_owned(),
+             }
+@@ -107,7 +107,7 @@ impl Parser {
+         let packaging = OneStorePackaging::parse(&mut Reader::new(data.as_slice()))?;
+         let store = parse_store(&packaging)?;
+ 
+-        if store.schema_guid() != guid!({1F937CB4-B26F-445F-B9F8-17E20160E461}) {
++        if store.schema_guid() != guid!("1F937CB4-B26F-445F-B9F8-17E20160E461") {
+             return Err(ErrorKind::NotASectionFile {
+                 file: path.to_string_lossy().to_string(),
+             }
+diff --git a/.cargo/vendor/onenote_parser/src/onestore/mod.rs b/.cargo/vendor/onenote_parser/src/onestore/mod.rs
+index 89cc075..9027990 100644
+--- a/.cargo/vendor/onenote_parser/src/onestore/mod.rs
++++ b/.cargo/vendor/onenote_parser/src/onestore/mod.rs
+@@ -136,7 +136,7 @@ fn parse_object_space<'a, 'b>(
+ fn find_header_cell_id(manifest: &StorageManifest) -> Result<CellId> {
+     manifest
+         .roots
+-        .get(&exguid!({{1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4}, 1}))
++        .get(&exguid!({"1A5A319C-C26B-41AA-B9C5-9BD8C44E07D4", 1}))
+         .copied()
+         .ok_or_else(|| ErrorKind::MalformedOneStoreData("no header cell root".into()).into())
+ }
+@@ -144,7 +144,7 @@ fn find_header_cell_id(manifest: &StorageManifest) -> Result<CellId> {
+ fn find_data_root_cell_id(manifest: &StorageManifest) -> Result<CellId> {
+     manifest
+         .roots
+-        .get(&exguid!({{84DEFAB9-AAA3-4A0D-A3A8-520C77AC7073}, 2}))
++        .get(&exguid!({"84DEFAB9-AAA3-4A0D-A3A8-520C77AC7073", 2}))
+         .copied()
+         .ok_or_else(|| ErrorKind::MalformedOneStoreData("no header cell root".into()).into())
+ }
+diff --git a/.cargo/vendor/onenote_parser/src/onestore/revision_role.rs b/.cargo/vendor/onenote_parser/src/onestore/revision_role.rs
+index 334f59b..a157d5d 100644
+--- a/.cargo/vendor/onenote_parser/src/onestore/revision_role.rs
++++ b/.cargo/vendor/onenote_parser/src/onestore/revision_role.rs
+@@ -16,7 +16,7 @@ pub(crate) enum RevisionRole {
+ 
+ impl RevisionRole {
+     pub(crate) fn parse(id: ExGuid) -> Result<RevisionRole> {
+-        let guid = guid!({4A3717F8-1C14-49E7-9526-81D942DE1741});
++        let guid = guid!("4A3717F8-1C14-49E7-9526-81D942DE1741");
+ 
+         if id.guid != guid {
+             return Err(
+diff --git a/.cargo/vendor/rustfft/build.rs b/.cargo/vendor/rustfft/build.rs
+index 245a66a..d47c5ca 100644
+--- a/.cargo/vendor/rustfft/build.rs
++++ b/.cargo/vendor/rustfft/build.rs
+@@ -1,16 +1,5 @@
+-extern crate version_check;
+-
+-static MIN_RUSTC: &str = "1.61.0";
+-
++// OS/2 port: the original only checks for rustc >= 1.61 via `rustc --version`,
++// which mrustc cannot answer. mrustc targets Rust 1.90, so skip the check.
+ fn main() {
+     println!("cargo:rerun-if-changed=build.rs");
+-    match version_check::is_min_version(MIN_RUSTC) {
+-        Some(true) => {}
+-        Some(false) => panic!(
+-            "\n====\nUnsupported rustc version {}\nRustFFT needs at least {}\n====\n",
+-            version_check::Version::read().unwrap(),
+-            MIN_RUSTC
+-        ),
+-        None => panic!("Unable to determine rustc version."),
+-    };
+ }
+diff --git a/.cargo/vendor/tempfile/Cargo.toml b/.cargo/vendor/tempfile/Cargo.toml
+index ee1016f..2054b51 100644
+--- a/.cargo/vendor/tempfile/Cargo.toml
++++ b/.cargo/vendor/tempfile/Cargo.toml
+@@ -44,7 +44,7 @@ version = "0.3"
+ [features]
+ nightly = []
+ 
+-[target."cfg(any(unix, target_os = \"wasi\"))".dependencies.rustix]
++[target."cfg(all(any(unix, target_os = \"wasi\"), not(target_os = \"os2\")))".dependencies.rustix]
+ version = "0.38.31"
+ features = ["fs"]
+ 
+diff --git a/.cargo/vendor/tempfile/src/file/imp/unix.rs b/.cargo/vendor/tempfile/src/file/imp/unix.rs
+index 5f2cb5d..e38554f 100644
+--- a/.cargo/vendor/tempfile/src/file/imp/unix.rs
++++ b/.cargo/vendor/tempfile/src/file/imp/unix.rs
+@@ -13,11 +13,14 @@ cfg_if::cfg_if! {
+ use crate::util;
+ use std::path::Path;
+ 
+-#[cfg(not(target_os = "redox"))]
++#[cfg(not(any(target_os = "redox", target_os = "os2")))]
+ use {
+     rustix::fs::{rename, unlink},
+     std::fs::hard_link,
+ };
++// OS/2 port: no rustix; use std. OS/2 file systems have no hard links.
++#[cfg(target_os = "os2")]
++use std::fs::rename;
+ 
+ pub fn create_named(
+     path: &Path,
+@@ -134,13 +137,27 @@ pub fn persist(old_path: &Path, new_path: &Path, overwrite: bool) -> io::Result<
+             }
+         }
+ 
++        #[cfg(target_os = "os2")]
++        {
++            if fs::symlink_metadata(new_path).is_ok() {
++                return Err(io::Error::new(
++                    io::ErrorKind::AlreadyExists,
++                    "destination file already exists",
++                ));
++            }
++            rename(old_path, new_path)?;
++        }
++
+         // Otherwise use `hard_link` to create the new filesystem name, which
+         // will fail if the name already exists, and then `unlink` to remove
+         // the old name.
+-        hard_link(old_path, new_path)?;
++        #[cfg(not(target_os = "os2"))]
++        {
++            hard_link(old_path, new_path)?;
+ 
+-        // Ignore unlink errors. Can we do better?
+-        let _ = unlink(old_path);
++            // Ignore unlink errors. Can we do better?
++            let _ = unlink(old_path);
++        }
+     }
+     Ok(())
+ }
+diff --git a/libclamav_rust/Cargo.toml b/libclamav_rust/Cargo.toml
+index b75185b..f3c6a9c 100644
+--- a/libclamav_rust/Cargo.toml
++++ b/libclamav_rust/Cargo.toml
+@@ -1,4 +1,5 @@
+ [package]
++build = "build-os2.rs"
+ authors = ["The ClamAV Team <clamav-bugs@external.cisco.com>"]
+ edition = "2018"
+ name = "clamav_rust"
+@@ -12,15 +13,14 @@ log = { version = "0.4", features = ["std"] }
+ sha2 = "0.10"
+ tempfile = "3"
+ thiserror = "1"
+-image = "0.25"
++image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp", "ico"] }
+ rustdct = "0.7"
+ transpose = "0.2"
+ num-traits = "0.2"
+ base64 = "0.21"
+ sha1 = "0.10"
+ unicode-segmentation = "1.10"
+-bindgen = "0.65"
+-onenote_parser = { git = "https://github.com/Cisco-Talos/onenote.rs.git", branch = "CLAM-2329-new-from-slice" }
++onenote_parser = { path = "../.cargo/vendor/onenote_parser" }
+ hex-literal = "0.4"
+ bzip2-rs = "0.1"
+ byteorder = "1.5"
+@@ -30,9 +30,7 @@ delharc = "0.6"
+ not_ready = []
+ 
+ [lib]
+-crate-type = ["staticlib"]
++crate-type = ["rlib"]
+ name = "clamav_rust"
+ 
+ [build-dependencies]
+-cbindgen = { version ="0.25", default-features = false }
+-bindgen = "0.65"
+diff --git a/libclamav_rust/build-os2.rs b/libclamav_rust/build-os2.rs
+new file mode 100644
+index 0000000..9be6ba5
+--- /dev/null
++++ b/libclamav_rust/build-os2.rs
+@@ -0,0 +1,5 @@
++// OS/2 (mrustc) build script: the real build.rs only runs bindgen/cbindgen
++// in maintainer mode and emits link hints. ClamAV is linked by CMake/C.
++fn main() {
++    println!("cargo:rerun-if-changed=build-os2.rs");
++}

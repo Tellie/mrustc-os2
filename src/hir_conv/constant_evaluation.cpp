@@ -17,6 +17,8 @@
 #include <hir/expr_state.hpp>
 #include <int128.h> // 128 bit integer support
 #include <floats.hpp>
+#include <cmath>
+#include <cstring>
 
 #include "constant_evaluation.hpp"
 #include <trans/monomorphise.hpp>   // For handling monomorph of MIR in provided associated constants
@@ -2792,6 +2794,34 @@ namespace HIR {
                     auto ty = local_state.monomorph_expand(te->params.m_types.at(0));
                     MIR_ASSERT(state, ty.data().is_Primitive(), "`" << te->name << "` with non-primitive " << ty);
                     do_arith_checked(local_state, ty, dst, e.args.at(0), ::MIR::eBinOp::SUB, e.args.at(1), true);
+                }
+                // OS/2 port: float intrinsics used by `const fn`s in std 1.85+ (f64::abs etc)
+                else if( (te->name.size() > 3 && (te->name.c_str()[te->name.size()-2] == '3' || te->name.c_str()[te->name.size()-2] == '6'))
+                    && ( ::std::strncmp(te->name.c_str(), "fabsf", 5) == 0
+                      || ::std::strncmp(te->name.c_str(), "copysignf", 9) == 0
+                      || ::std::strncmp(te->name.c_str(), "minnumf", 7) == 0
+                      || ::std::strncmp(te->name.c_str(), "maxnumf", 7) == 0
+                      || ::std::strncmp(te->name.c_str(), "floorf", 6) == 0
+                      || ::std::strncmp(te->name.c_str(), "ceilf", 5) == 0
+                      || ::std::strncmp(te->name.c_str(), "truncf", 6) == 0
+                      || ::std::strncmp(te->name.c_str(), "roundf", 6) == 0
+                      || ::std::strncmp(te->name.c_str(), "round_ties_even_f", 17) == 0
+                      || ::std::strncmp(te->name.c_str(), "rintf", 5) == 0 ) )
+                {
+                    const char* n = te->name.c_str();
+                    unsigned bits = (n[te->name.size()-2] == '3') ? 32 : 64;
+                    double a = local_state.read_param_float(bits, e.args.at(0));
+                    double r;
+                    if( ::std::strncmp(n, "fabsf", 5) == 0 )            r = ::std::fabs(a);
+                    else if( ::std::strncmp(n, "copysignf", 9) == 0 )   r = ::std::copysign(a, local_state.read_param_float(bits, e.args.at(1)));
+                    else if( ::std::strncmp(n, "minnumf", 7) == 0 )     r = ::std::fmin(a, local_state.read_param_float(bits, e.args.at(1)));
+                    else if( ::std::strncmp(n, "maxnumf", 7) == 0 )     r = ::std::fmax(a, local_state.read_param_float(bits, e.args.at(1)));
+                    else if( ::std::strncmp(n, "floorf", 6) == 0 )      r = ::std::floor(a);
+                    else if( ::std::strncmp(n, "ceilf", 5) == 0 )       r = ::std::ceil(a);
+                    else if( ::std::strncmp(n, "truncf", 6) == 0 )      r = ::std::trunc(a);
+                    else if( ::std::strncmp(n, "roundf", 6) == 0 )      r = ::std::round(a);
+                    else                                                r = ::std::nearbyint(a);
+                    dst.write_float(state, bits, r);
                 }
                 // ---
                 else if( te->name == "transmute" || te->name == "transmute_unchecked" ) {

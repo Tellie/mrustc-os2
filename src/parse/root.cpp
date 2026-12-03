@@ -251,6 +251,8 @@ void Parse_TypeBound(TokenStream& lex, AST::GenericParams& ret, TypeRef checked_
                 } ));
         }
         else {
+            // OS/2 port fix: parenthesised bound, e.g. `F: (FnOnce(usize) -> Vec<T>)`
+            bool paren = lex.getTokenIf(TOK_PAREN_OPEN);
             if( lex.getTokenIf(TOK_TILDE) ) {
                 GET_CHECK_TOK(tok, lex, TOK_RWORD_CONST);
             }
@@ -262,6 +264,9 @@ void Parse_TypeBound(TokenStream& lex, AST::GenericParams& ret, TypeRef checked_
                 inner_hrls = Parse_HRB(lex);
             }
             auto trait_path = Parse_Path(lex, PATH_GENERIC_TYPE);
+            if( paren ) {
+                GET_CHECK_TOK(tok, lex, TOK_PAREN_CLOSE);
+            }
 
             auto this_outer_hrbs = (lex.lookahead(0) == TOK_PLUS ? AST::HigherRankedBounds(outer_hrbs) : mv$(outer_hrbs));
             ret.add_bound( AST::GenericBound::make_IsTrait({

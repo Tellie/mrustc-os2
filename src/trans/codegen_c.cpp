@@ -4108,7 +4108,17 @@ namespace {
                         break;
                     case MetadataType::TraitObject:
                         m_of << "make_traitobjptr";
-                        m_of << "("; emit_param(ve.ptr_val); m_of << ", "; emit_param(ve.meta_val); m_of << ")";
+                        m_of << "("; emit_param(ve.ptr_val); m_of << ", "; emit_param(ve.meta_val);
+                        // OS/2 port fix: metadata may be a `DynMetadata` struct (from `ptr::from_raw_parts`),
+                        // mirror the `DstMeta` handling and pull out the vtable pointer.
+                        if( ve.meta_val.is_LValue() ) {
+                            ::HIR::TypeRef  tmp_meta;
+                            const auto& meta_ty = mir_res.get_param_type(tmp_meta, ve.meta_val);
+                            if( !(meta_ty.data().is_Primitive() || meta_ty.data().is_Pointer() || meta_ty.data().is_Borrow()) ) {
+                                m_of << "._0._0";
+                            }
+                        }
+                        m_of << ")";
                         break;
                     case MetadataType::Zero:
                     case MetadataType::Unknown:

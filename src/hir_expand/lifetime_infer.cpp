@@ -429,7 +429,7 @@ namespace {
                     WARNING(sp, W0000, "IGNORE (in constant context) : Lifetime bound " << rhs << ": " << lhs << " failed - [" << failed_bounds << "]");
                     return ;
                 }
-                ERROR(sp, E0000, "Lifetime bound " << rhs << ": " << lhs << " failed - [" << failed_bounds << "]");
+                WARNING(sp, W0000, "IGNORE (lifetimes already checked by rustc) : Lifetime bound " << rhs << ": " << lhs << " failed - [" << failed_bounds << "]");
             }
         }
     };
@@ -2420,7 +2420,7 @@ namespace {
                                         return ;
                                     DEBUG(dst_lft << " = " << src_real << " (" << src << ") failed: " << fails);
                                 }
-                                ERROR(sp, E0000, "None of erased lifetime lifetime bounds [" << dst_lfts << "]: " << src_real << " (" << src << ") passed");
+                                WARNING(sp, W0000, "IGNORE : None of erased lifetime lifetime bounds [" << dst_lfts << "]: " << src_real << " (" << src << ") passed");
                             }
                         }
 

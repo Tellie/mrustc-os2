@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v014
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v015
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -20,6 +20,8 @@
 #      alloc      bouw liballoc (+ compiler_builtins) en test Vec/String vanuit C
 #      std        bouw libstd (+ libc-crate voor OS/2) en een gewoon Rust-programma
 #      diag       diagnose: tijd/sleep en pthread-returncodes (na "std")
+#      clamav     ClamAV 1.4.7: download + patch, bouw het Rust-deel (libclamav_rust,
+#                 ~100 crates) tot libclamav_rust.a en test het vanuit C (na "std")
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -31,11 +33,12 @@
 #      OS2_LDFLAGS     extra linkvlaggen (standaard: -Zhigh-mem -Zstack 0x8000)
 #      CC_OS2          C-compiler voor de door mrustc gegenereerde C (standaard gcc)
 #      QUIET=1         build-uitvoer alleen naar de log, niet naar het scherm
+#      CLAMAV_VERSION  (standaard 1.4.7; er is alleen een patch voor 1.4.7)
 # ===========================================================================
 
 set -u
 
-KIT_VERSION=v014
+KIT_VERSION=v015
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -53,6 +56,10 @@ JOBS=${JOBS:-1}
 OS2_CXXFLAGS=${OS2_CXXFLAGS--g0}
 OS2_LDFLAGS=${OS2_LDFLAGS--Zhigh-mem -Zstack 0x8000}
 CC_OS2=${CC_OS2:-gcc}
+
+CLAMAV_VERSION=${CLAMAV_VERSION:-1.4.7}
+CLAMAVSRC=clamav-$CLAMAV_VERSION
+CLAMAV_TARBALL=$CLAMAVSRC.tar.gz
 
 MRUSTC_EXE=$ROOT/bin/mrustc.exe
 MINICARGO_EXE=$ROOT/bin/minicargo.exe
@@ -449,8 +456,103 @@ step_std() {
     fi
 }
 
+
+# --- ClamAV: het Rust-deel (libclamav_rust) ---------------------------------
+# minicargo draait hier ZONDER --target: op OS/2 zijn host en target gelijk
+# (i686-pc-os2), en zo worden build-scripts en proc-macro's met dezelfde std
+# in $OUTDIR gebouwd als de crates zelf.
+step_clamav() {
+    need_root
+    [ -f "$MRUSTC_EXE" ] || die "eerst: mrustc"
+    [ -f "$MINICARGO_EXE" ] || die "eerst: minicargo"
+    [ -f "$OUTDIR/libstd.rlib.o" ] || die "eerst: std"
+    [ -f "$OUTDIR/librust_os2.a" ] || die "eerst: std (librust_os2.a ontbreekt)"
+    _cp=$KIT_DIR/patches/clamav-$CLAMAV_VERSION-os2-rust.patch
+    [ -f "$_cp" ] || die "geen patch voor ClamAV $CLAMAV_VERSION ($_cp)"
+    patch_rustsrc
+    fix_stdatomic
+
+    # 1. broncode
+    if [ ! -f "$CLAMAVSRC/libclamav_rust/Cargo.toml" ]; then
+        if [ ! -f "$CLAMAV_TARBALL" ]; then
+            say "$CLAMAV_TARBALL downloaden"
+            curl -fL -o "$CLAMAV_TARBALL.part" \
+                "https://www.clamav.net/downloads/production/$CLAMAV_TARBALL" \
+                || die "download mislukt - zet $CLAMAV_TARBALL zelf in $ROOT"
+            mv "$CLAMAV_TARBALL.part" "$CLAMAV_TARBALL"
+        fi
+        say "uitpakken: $CLAMAVSRC"
+        if ! tar -xzf "$CLAMAV_TARBALL" > "$LOGDIR/clamav-tar.log" 2>&1; then
+            warn "tar meldde fouten, zie $LOGDIR/clamav-tar.log"
+        fi
+        [ -f "$CLAMAVSRC/libclamav_rust/Cargo.toml" ] || die "$CLAMAVSRC/libclamav_rust ontbreekt na uitpakken"
+    fi
+
+    # 2. libc-crate: ClamAV's eigen libc (0.2.155) kent OS/2 niet; vervang hem
+    #    door de OS/2-gepatchte 0.2.174 uit $RUSTCSRC/vendor (zelfde als voor std)
+    _vl=$CLAMAVSRC/.cargo/vendor/libc
+    if ! grep -q '^version = "0.2.174"' "$_vl/Cargo.toml" 2>/dev/null; then
+        _src=$(vendor_dir_of libc 0.2.174) || die "vendor/libc 0.2.174 niet gevonden in $RUSTCSRC/vendor"
+        say "libc-crate vervangen: $_src -> $_vl"
+        rm -rf "$_vl" && cp -r "$_src" "$_vl" || die "kopieren van libc mislukt"
+        rm -f "$_vl/.os2-patches-applied"
+    else
+        echo "    libc 0.2.174 (OS/2) staat er al"
+    fi
+
+    # 3. OS/2-patch voor ClamAV's Rust-code en vendored crates
+    apply_patch_in "$CLAMAVSRC" "$_cp"
+
+    # 4. proc_macro-bibliotheek van mrustc (nodig voor thiserror, paste, ...)
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    if [ ! -f "$OUTDIR/libproc_macro.rlib" ]; then
+        say "libproc_macro bouwen (voor de proc-macro-crates)"
+        run_logged clamav-procmacro "$MINICARGO_EXE" $_j --output-dir "$OUTDIR" lib/libproc_macro
+    fi
+
+    # 5. libclamav_rust en alle afhankelijkheden
+    say "libclamav_rust bouwen (~100 crates; image/tiff/moxcms zijn groot - reken op uren)"
+    run_logged clamav-rust "$MINICARGO_EXE" $_j \
+        --vendor-dir "$CLAMAVSRC/.cargo/vendor" \
+        --output-dir "$OUTDIR" \
+        "$CLAMAVSRC/libclamav_rust"
+    [ -f "$OUTDIR/libclamav_rust.rlib.o" ] || die "$OUTDIR/libclamav_rust.rlib.o ontbreekt"
+
+    # 6. alles in een statische bibliotheek: alle crate-objecten (uit de .d-file),
+    #    std en de shims voor een C-programma
+    say "libclamav_rust.a samenstellen"
+    $CC_OS2 -O2 -c "$KIT_DIR/support/rust_std_shims.c" -o "$OUTDIR/rust_std_shims.o" \
+        || die "rust_std_shims.c compileren mislukt"
+    _objs=$(tr -s ' \t\\\r' '\n\n\n\n' < "$OUTDIR/libclamav_rust.rlib.d" | sed -n '/\.rlib$/p' | sort -u | sed 's/$/.o/')
+    _n=0
+    for _o in $_objs; do
+        [ -f "$_o" ] || die "object ontbreekt: $_o"
+        _n=$((_n + 1))
+    done
+    rm -f "$OUTDIR/libclamav_rust.a"
+    ar rcs "$OUTDIR/libclamav_rust.a" "$OUTDIR/libclamav_rust.rlib.o" $_objs \
+        "$OUTDIR/rust_std_shims.o" "$OUTDIR/rust_os2_compat.o" || die "ar mislukt"
+    cp "$KIT_DIR/clamav/clamav_rust.h" "$OUTDIR/clamav_rust.h"
+    echo "    $OUTDIR/libclamav_rust.a ($_n crates + std + shims)"
+    echo "    $OUTDIR/clamav_rust.h    (C-header, normaal door cbindgen gemaakt)"
+
+    # 7. test vanuit C (zonder de rest van libclamav)
+    say "clamav_rust_test.c linken met libclamav_rust.a"
+    run_logged clamav-test-link g++ $OS2_LDFLAGS -I"$KIT_DIR/test" \
+        "$KIT_DIR/test/clamav_rust_test.c" "$OUTDIR/libclamav_rust.a" \
+        -L"$OUTDIR" -lrust_os2 -lpthread -lsocket -lcx -lm \
+        -o "$OUTDIR/clamav_rust_test.exe"
+    say "uitvoeren (uitvoer ook in $LOGDIR/clamav-test-run.log):"
+    if "$OUTDIR/clamav_rust_test.exe" 2>&1 | tee "$LOGDIR/clamav-test-run.log" | sed 's/^/    /'; then :; fi
+    if grep -q "^GELUKT" "$LOGDIR/clamav-test-run.log"; then
+        say "GELUKT - het Rust-deel van ClamAV $CLAMAV_VERSION werkt op OS/2"
+    else
+        die "clamav_rust_test.exe: niet alle tests geslaagd (zie hierboven)"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
-[ $# -ge 1 ] || { sed -n '2,30p' "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n '2,38p' "$0"; exit 1; }
 case "$1" in
     check)     step_check ;;
     patch)     step_patch ;;
@@ -462,6 +564,7 @@ case "$1" in
     alloc)     step_alloc ;;
     std)       step_std ;;
     diag)      step_diag ;;
+    clamav)    step_clamav ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
                    && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;

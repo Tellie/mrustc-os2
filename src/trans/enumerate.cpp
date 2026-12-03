@@ -13,6 +13,7 @@
 #include <mir/mir.hpp>
 #include <mir/helpers.hpp>
 #include <hir_typeck/common.hpp>    // monomorph
+#include <cstring>
 #include <hir_typeck/static.hpp>    // StaticTraitResolve
 #include <hir/item_path.hpp>
 #include <deque>
@@ -274,6 +275,16 @@ namespace {
             {
                 // If a link name is set, force emit
                 is_visible = true;
+            }
+            // OS/2 port fix: statics lifted out of (generic/inline) functions can be
+            // referenced by a downstream crate that instantiates those functions, so
+            // always emit them in the defining crate.
+            if( !is_visible && !e.m_params.is_generic() )
+            {
+                auto p = get_path();
+                auto c = p.components();
+                if( !c.empty() && ::std::strncmp(c.back().c_str(), "lifted#", 7) == 0 )
+                    is_visible = true;
             }
             if( is_visible && !e.m_params.is_generic() )
             {
