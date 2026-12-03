@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v012
+mrustc voor OS/2 / ArcaOS - bouwkit v013
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -146,6 +146,9 @@ Bekende aandachtspunten
   een nooit gebruikte mutex (PTHREAD_MUTEX_INITIALIZER); std accepteert
   dat nu op OS/2 (zoals op AIX/DragonFly), en slaat het vernietigen van
   een nooit gebruikte condvar over.
+- Diagnose (v013): mrustc geeft bij een panic geen bestand/regel mee. De
+  pthread-controles in std hebben daarom een eigen label ("key/unix.rs:37"
+  en zo) gekregen, zodat een mislukte controle te herleiden is.
 - Patches worden bijgehouden in .os2-patches-applied (in de broncodemap
   en in vendor/libc-*), zodat fix-patches op hetzelfde bestand kunnen.
 - De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,

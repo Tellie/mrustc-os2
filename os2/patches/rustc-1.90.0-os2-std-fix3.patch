@@ -1,0 +1,248 @@
+--- a/library/std/src/sys/pal/unix/sync/mutex.rs
++++ b/library/std/src/sys/pal/unix/sync/mutex.rs
+@@ -94,7 +94,7 @@
+     /// The mutex must be locked by the current thread.
+     pub unsafe fn unlock(self: Pin<&Self>) {
+         let r = unsafe { libc::pthread_mutex_unlock(self.raw()) };
+-        debug_assert_eq!(r, 0);
++        debug_assert_eq!(r, 0, "sync/mutex.rs:97");
+     }
+ }
+ 
+@@ -118,7 +118,7 @@
+             // this behaviour no longer occurs. OS/2 (pthread-os2) does the same.
+             debug_assert!(r == 0 || r == libc::EINVAL);
+         } else {
+-            debug_assert_eq!(r, 0);
++            debug_assert_eq!(r, 0, "sync/mutex.rs:121");
+         }
+     }
+ }
+@@ -129,7 +129,7 @@
+     fn drop(&mut self) {
+         unsafe {
+             let result = libc::pthread_mutexattr_destroy(self.0.as_mut_ptr());
+-            assert_eq!(result, 0);
++            assert_eq!(result, 0, "sync/mutex.rs:132");
+         }
+     }
+ }
+--- a/library/std/src/sys/pal/unix/sync/condvar.rs
++++ b/library/std/src/sys/pal/unix/sync/condvar.rs
+@@ -27,7 +27,7 @@
+     #[inline]
+     pub unsafe fn notify_one(self: Pin<&Self>) {
+         let r = unsafe { libc::pthread_cond_signal(self.raw()) };
+-        debug_assert_eq!(r, 0);
++        debug_assert_eq!(r, 0, "sync/condvar.rs:30");
+     }
+ 
+     /// # Safety
+@@ -35,7 +35,7 @@
+     #[inline]
+     pub unsafe fn notify_all(self: Pin<&Self>) {
+         let r = unsafe { libc::pthread_cond_broadcast(self.raw()) };
+-        debug_assert_eq!(r, 0);
++        debug_assert_eq!(r, 0, "sync/condvar.rs:38");
+     }
+ 
+     /// # Safety
+@@ -45,7 +45,7 @@
+     #[inline]
+     pub unsafe fn wait(self: Pin<&Self>, mutex: Pin<&Mutex>) {
+         let r = unsafe { libc::pthread_cond_wait(self.raw(), mutex.raw()) };
+-        debug_assert_eq!(r, 0);
++        debug_assert_eq!(r, 0, "sync/condvar.rs:48");
+     }
+ 
+     /// # Safety
+@@ -107,7 +107,7 @@
+             fn drop(&mut self) {
+                 unsafe {
+                     let result = libc::pthread_condattr_destroy(self.0.as_mut_ptr());
+-                    assert_eq!(result, 0);
++                    assert_eq!(result, 0, "sync/condvar.rs:110");
+                 }
+             }
+         }
+@@ -115,12 +115,12 @@
+         unsafe {
+             let mut attr = MaybeUninit::<libc::pthread_condattr_t>::uninit();
+             let r = libc::pthread_condattr_init(attr.as_mut_ptr());
+-            assert_eq!(r, 0);
++            assert_eq!(r, 0, "sync/condvar.rs:118");
+             let attr = AttrGuard(&mut attr);
+             let r = libc::pthread_condattr_setclock(attr.0.as_mut_ptr(), Self::CLOCK);
+-            assert_eq!(r, 0);
++            assert_eq!(r, 0, "sync/condvar.rs:121");
+             let r = libc::pthread_cond_init(self.raw(), attr.0.as_ptr());
+-            assert_eq!(r, 0);
++            assert_eq!(r, 0, "sync/condvar.rs:123");
+         }
+     }
+ }
+@@ -148,7 +148,7 @@
+             //
+             // Similar story for the 3DS (horizon) and for TEEOS.
+             let r = unsafe { libc::pthread_cond_init(self.raw(), crate::ptr::null()) };
+-            assert_eq!(r, 0);
++            assert_eq!(r, 0, "sync/condvar.rs:151");
+         }
+     }
+ }
+@@ -176,7 +176,7 @@
+             // OS/2 (pthread-os2) also returns EINVAL for a never-used condvar.
+             debug_assert!(r == 0 || r == libc::EINVAL);
+         } else {
+-            debug_assert_eq!(r, 0);
++            debug_assert_eq!(r, 0, "sync/condvar.rs:179");
+         }
+     }
+ }
+--- a/library/std/src/sys/thread_local/key/unix.rs
++++ b/library/std/src/sys/thread_local/key/unix.rs
+@@ -34,7 +34,7 @@
+ #[inline]
+ pub unsafe fn set(key: Key, value: *mut u8) {
+     let r = unsafe { libc::pthread_setspecific(key, value as *mut _) };
+-    debug_assert_eq!(r, 0);
++    debug_assert_eq!(r, 0, "key/unix.rs:37");
+ }
+ 
+ #[inline]
+@@ -46,5 +46,5 @@
+ #[inline]
+ pub unsafe fn destroy(key: Key) {
+     let r = unsafe { libc::pthread_key_delete(key) };
+-    debug_assert_eq!(r, 0);
++    debug_assert_eq!(r, 0, "key/unix.rs:49");
+ }
+--- a/library/std/src/sys/pal/unix/thread.rs
++++ b/library/std/src/sys/pal/unix/thread.rs
+@@ -47,7 +47,7 @@
+         let data = Box::into_raw(Box::new(ThreadData { name: name.map(Box::from), f }));
+         let mut native: libc::pthread_t = mem::zeroed();
+         let mut attr: mem::MaybeUninit<libc::pthread_attr_t> = mem::MaybeUninit::uninit();
+-        assert_eq!(libc::pthread_attr_init(attr.as_mut_ptr()), 0);
++        assert_eq!(libc::pthread_attr_init(attr.as_mut_ptr()), 0, "unix/thread.rs:50");
+ 
+         #[cfg(any(target_os = "espidf", target_os = "nuttx", target_os = "os2"))]
+         if stack > 0 {
+@@ -58,7 +58,8 @@
+                     attr.as_mut_ptr(),
+                     cmp::max(stack, min_stack_size(attr.as_ptr()))
+                 ),
+-                0
++                0,
++                "unix/thread.rs:56"
+             );
+         }
+ 
+@@ -69,7 +70,7 @@
+             match libc::pthread_attr_setstacksize(attr.as_mut_ptr(), stack_size) {
+                 0 => {}
+                 n => {
+-                    assert_eq!(n, libc::EINVAL);
++                    assert_eq!(n, libc::EINVAL, "unix/thread.rs:72");
+                     // EINVAL means |stack_size| is either too small or not a
+                     // multiple of the system page size. Because it's definitely
+                     // >= PTHREAD_STACK_MIN, it must be an alignment issue.
+@@ -86,7 +87,7 @@
+         // Note: if the thread creation fails and this assert fails, then p will
+         // be leaked. However, an alternative design could cause double-free
+         // which is clearly worse.
+-        assert_eq!(libc::pthread_attr_destroy(attr.as_mut_ptr()), 0);
++        assert_eq!(libc::pthread_attr_destroy(attr.as_mut_ptr()), 0, "unix/thread.rs:89");
+ 
+         return if ret != 0 {
+             // The thread failed to start and as a result p was not consumed. Therefore, it is
+@@ -112,7 +113,7 @@
+ 
+     pub fn yield_now() {
+         let ret = unsafe { libc::sched_yield() };
+-        debug_assert_eq!(ret, 0);
++        debug_assert_eq!(ret, 0, "unix/thread.rs:115");
+     }
+ 
+     #[cfg(target_os = "android")]
+@@ -127,7 +128,7 @@
+                 0 as libc::c_ulong,
+             );
+             // We have no good way of propagating errors here, but in debug-builds let's check that this actually worked.
+-            debug_assert_eq!(res, 0);
++            debug_assert_eq!(res, 0, "unix/thread.rs:130");
+         }
+     }
+ 
+@@ -153,7 +154,7 @@
+             // FreeBSD 12.2 and 13.0, and DragonFly BSD 6.0.
+             let res = libc::pthread_setname_np(libc::pthread_self(), name.as_ptr());
+             // We have no good way of propagating errors here, but in debug-builds let's check that this actually worked.
+-            debug_assert_eq!(res, 0);
++            debug_assert_eq!(res, 0, "unix/thread.rs:156");
+         }
+     }
+ 
+@@ -170,7 +171,7 @@
+             let name = truncate_cstr::<{ libc::MAXTHREADNAMESIZE }>(name);
+             let res = libc::pthread_setname_np(name.as_ptr());
+             // We have no good way of propagating errors here, but in debug-builds let's check that this actually worked.
+-            debug_assert_eq!(res, 0);
++            debug_assert_eq!(res, 0, "unix/thread.rs:173");
+         }
+     }
+ 
+@@ -182,7 +183,7 @@
+                 c"%s".as_ptr(),
+                 name.as_ptr() as *mut libc::c_void,
+             );
+-            debug_assert_eq!(res, 0);
++            debug_assert_eq!(res, 0, "unix/thread.rs:185");
+         }
+     }
+ 
+@@ -203,7 +204,7 @@
+ 
+             let name = truncate_cstr::<{ THREAD_NAME_MAX }>(name);
+             let res = unsafe { f(libc::pthread_self(), name.as_ptr()) };
+-            debug_assert_eq!(res, 0);
++            debug_assert_eq!(res, 0, "unix/thread.rs:206");
+         }
+     }
+ 
+@@ -226,7 +227,7 @@
+             let thread_self = libc::find_thread(ptr::null_mut());
+             let res = libc::rename_thread(thread_self, name.as_ptr());
+             // We have no good way of propagating errors here, but in debug-builds let's check that this actually worked.
+-            debug_assert_eq!(res, libc::B_OK);
++            debug_assert_eq!(res, libc::B_OK, "unix/thread.rs:229");
+         }
+     }
+ 
+@@ -234,7 +235,7 @@
+     pub fn set_name(name: &CStr) {
+         let mut name = truncate_cstr::<{ (libc::VX_TASK_RENAME_LENGTH - 1) as usize }>(name);
+         let res = unsafe { libc::taskNameSet(libc::taskIdSelf(), name.as_mut_ptr()) };
+-        debug_assert_eq!(res, libc::OK);
++        debug_assert_eq!(res, libc::OK, "unix/thread.rs:237");
+     }
+ 
+     #[cfg(any(
+@@ -265,7 +266,7 @@
+                 secs -= ts.tv_sec as u64;
+                 let ts_ptr = &raw mut ts;
+                 if libc::nanosleep(ts_ptr, ts_ptr) == -1 {
+-                    assert_eq!(os::errno(), libc::EINTR);
++                    assert_eq!(os::errno(), libc::EINTR, "unix/thread.rs:268");
+                     secs += ts.tv_sec as u64;
+                     nsecs = ts.tv_nsec;
+                 } else {
+@@ -394,7 +395,7 @@
+ impl Drop for Thread {
+     fn drop(&mut self) {
+         let ret = unsafe { libc::pthread_detach(self.id) };
+-        debug_assert_eq!(ret, 0);
++        debug_assert_eq!(ret, 0, "unix/thread.rs:397");
+     }
+ }
+ 
