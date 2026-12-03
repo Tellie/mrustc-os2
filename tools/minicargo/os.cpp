@@ -27,11 +27,21 @@ extern "C" {
 # include <unistd.h>    // open/chdir/
 # include <sys/stat.h>  // mkdir?
 # include <fcntl.h>  // O_*
+#ifndef __OS2__
 # include <spawn.h> // posix_spawn
+#endif
 # include <sys/wait.h>  // waitpid
 # include <limits.h>    // PATH_MAX
 extern char **environ;
 }
+# ifdef __OS2__
+#  include <stdlib.h>   // _execname, _chdir2
+#  include "os2_spawn.h"    // posix_spawn() replacement using spawnvpe()
+// kLIBC hides these EMX extensions in <stdlib.h> under -std=c++14
+// (__STRICT_ANSI__), so declare them here.
+extern "C" int _execname(char *dst, size_t size);
+extern "C" int _chdir2(const char *path);
+# endif
 #endif
 #ifdef __APPLE__
 # include <mach-o/dyld.h>
@@ -267,7 +277,15 @@ Process Process::spawn(
         static ::std::mutex s_chdir_mutex;
         ::std::lock_guard<::std::mutex> lh { s_chdir_mutex };
 #endif
+#ifdef __OS2__
+        // OS/2: no O_DIRECTORY/fchdir - remember the cwd (incl. drive) as a string
+        char saved_cwd[PATH_MAX];
+        if( !getcwd(saved_cwd, sizeof(saved_cwd)) )
+            saved_cwd[0] = '\0';
+        #define chdir _chdir2   // also switches the current drive
+#else
         auto fd_cwd = open(".", O_DIRECTORY);
+#endif
 
         if( working_directory != ::helpers::path() ) {
             if( chdir(working_directory.str().c_str()) != 0 ) {
@@ -289,11 +307,18 @@ Process Process::spawn(
             throw ::std::runtime_error("Unable to spawn process");
         }
         if( working_directory != ::helpers::path() ) {
+#ifdef __OS2__
+            if( saved_cwd[0] == '\0' || chdir(saved_cwd) != 0 ) {
+#else
             if( fchdir(fd_cwd) != 0 ) {
+#endif
                 ::std::cerr << "Restoring CWD failed" << std::endl;
                 exit(1);
             }
         }
+#ifdef __OS2__
+        #undef chdir
+#endif
     }
     posix_spawn_file_actions_destroy(&fa);
     if(capture_stderr) {
@@ -455,6 +480,12 @@ const helpers::path& get_mrustc_path()
             // Buffer populated
         }
         else
+# elif defined(__OS2__)
+        if( _execname(buf, sizeof(buf)) == 0 )
+        {
+            // Buffer populated
+        }
+        else
 # else
         #   warning "Can't runtime determine path to minicargo"
 # endif
@@ -465,7 +496,11 @@ const helpers::path& get_mrustc_path()
 
         ::helpers::path minicargo_path { buf };
         minicargo_path.pop_component();
+# ifdef __OS2__
+        s_compiler_path = (minicargo_path / "mrustc.exe").normalise();
+# else
         s_compiler_path = (minicargo_path / "mrustc").normalise();
+# endif
 #endif
     }
     return s_compiler_path;

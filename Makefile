@@ -171,6 +171,9 @@ $(BIN): $(OBJDIR)main.o bin/mrustc.a bin/common_lib.a
 	@echo [CXX] -o $@
 ifeq ($(OS),Windows_NT)
 	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJDIR)main.o -Wl,--whole-archive bin/mrustc.a bin/common_lib.a -Wl,--no-whole-archive $(LIBS)
+else ifneq ($(OS2_BUILD),)
+	# OS/2: no --whole-archive in the OS/2 linkers, link the objects directly
+	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJ) bin/common_lib.a $(LIBS)
 else ifeq ($(shell uname -s || echo not),Darwin)
 	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJDIR)main.o -Wl,-all_load bin/mrustc.a bin/common_lib.a $(LIBS)
 else

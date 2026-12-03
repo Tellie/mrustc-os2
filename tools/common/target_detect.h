@@ -143,6 +143,9 @@
 # else
 #  warning "Unable to detect a suitable default target (Haiku)"
 # endif
+// - OS/2 (kLIBC/EMX gcc)
+#elif defined(__OS2__)
+# define DEFAULT_TARGET_NAME "i686-pc-os2"
 // - Unknown
 #else
 # warning "Unable to detect a suitable default target"

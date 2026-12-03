@@ -27,6 +27,9 @@
 #ifdef _WIN32
 # define EXESUF ".exe"
 # define DLLSUF ".dll"
+#elif defined(__OS2__)
+# define EXESUF ".exe"
+# define DLLSUF ".dll"
 #else
 # define EXESUF ""
 # define DLLSUF ".so"
@@ -1069,6 +1072,11 @@ RunnableJob Job_Codegen::start()
     args.push_back(std::move(line));
     #else
     const auto* exe = getenv("SHELL");
+    #ifdef __OS2__
+    // CMD.EXE users usually have no SHELL set: fall back to sh from PATH
+    if( !exe || !*exe )
+        exe = "sh";
+    #endif
     args.push_back("-c");
     args.push_back(std::move(line));
     StringListKV    env;

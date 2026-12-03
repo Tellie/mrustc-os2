@@ -434,6 +434,16 @@ namespace
                 ARCH_X86
                 };
         }
+        else if(target_name == "i686-pc-os2" || target_name == "i686-pc-os2-emx" || target_name == "i386-pc-os2-emx")
+        {
+            // OS/2 (ArcaOS) with kLIBC and the bitwiseworks/Paul Smedley gcc.
+            // - No -ffunction-sections/--gc-sections/--start-group (not supported by the OS/2 linkers)
+            // - No -pthread/-latomic: add libraries via linker-opts in a TOML target if required
+            return TargetSpec {
+                "unix", "os2", "", {CodegenMode::Gnu11, true, "i686-pc-os2-emx", {}, {}, {}},
+                ARCH_X86
+                };
+        }
         else if(target_name == "x86_64-linux-gnu" || target_name == "x86_64-unknown-linux-gnu")
         {
             return TargetSpec {

@@ -1324,7 +1324,9 @@ namespace {
                     args.push_back("-g");
                 }
                 // TODO: Why?
-                args.push_back("-fPIC");
+                // OS/2: no PIC needed (and not wanted) for LX executables/DLLs
+                if( Target_GetCurSpec().m_os_name != "os2" )
+                    args.push_back("-fPIC");
                 args.push_back("-o");
                 switch(out_ty)
                 {
@@ -2460,7 +2462,7 @@ namespace {
             emit_static_ty(type, p, /*is_proto=*/true);
             if( linkage_name != "" && m_compiler == Compiler::Gcc)
             {
-                if (Target_GetCurSpec().m_os_name == "macos") // Not macOS only, but all Apple platforms.
+                if (Target_GetCurSpec().m_os_name == "macos" || Target_GetCurSpec().m_os_name == "os2") // Apple platforms and OS/2: C symbols get a leading underscore
                     m_of << " asm(\"_" << linkage_name << "\")";
                 else
                     m_of << " asm(\"" << linkage_name << "\")";
@@ -2864,7 +2866,7 @@ namespace {
                 switch(m_compiler)
                 {
                 case Compiler::Gcc:
-                    if (Target_GetCurSpec().m_os_name == "macos") // Not macOS only, but all Apple platforms.
+                    if (Target_GetCurSpec().m_os_name == "macos" || Target_GetCurSpec().m_os_name == "os2") // Apple platforms and OS/2: C symbols get a leading underscore
                         m_of << " asm(\"_" << item.m_linkage.name << "\")";
                     else
                         m_of << " asm(\"" << item.m_linkage.name << "\")";

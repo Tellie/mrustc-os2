@@ -44,6 +44,7 @@ $(BIN): $(OBJS) ../../bin/common_lib.a
 	@echo [CXX] -o $@
 	$V$(CXX) -o $@ $(OBJS) ../../bin/common_lib.a $(LINKFLAGS)
 ifeq ($(OS),Windows_NT)
+else ifneq ($(OS2_BUILD),)
 else ifeq ($(shell uname -s || echo not),Darwin)
 else
 	$(OBJCOPY) --only-keep-debug $(BIN) $(BIN).debug

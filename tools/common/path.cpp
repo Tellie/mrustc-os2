@@ -46,6 +46,10 @@ helpers::path helpers::path::to_absolute() const
 
     if(this->m_str[0] == SEP)
         return *this;
+#ifdef __OS2__
+    if(this->m_str.size() >= 2 && this->m_str[1] == ':')
+        return *this;
+#endif
 
     #if _WIN32
     char cwd[1024];

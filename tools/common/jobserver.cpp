@@ -22,6 +22,10 @@
 # include <thread>
 # include <vector>
 #endif
+#if defined(__OS2__) && !defined(O_CLOEXEC)
+// kLIBC has no O_CLOEXEC: open without it and set FD_CLOEXEC afterwards
+# define O_CLOEXEC 0
+#endif
 
 #ifdef _WIN32
 class JobServer_Client: public JobServer
@@ -148,7 +152,7 @@ class JobServer_Server: public JobServer
             , m_wr_fd(-1)
             , m_rd_fd(-1)
         {
-#if 1 && (_POSIX_C_SOURCE >= 200809L)
+#if 1 && (_POSIX_C_SOURCE >= 200809L) && !defined(__OS2__)   // OS/2: no mkfifo in /tmp, use a pipe
             char buf[] = "/tmp/mrustc-jobserverXXXXXX";
             m_path = ::std::string(mkdtemp(buf));
             if( mkfifo((m_path + "/fifo").c_str(), 0600) != 0 ) {
@@ -265,6 +269,10 @@ public:
         // - Named pipe: `fifo:PATH`
         if( std::strncmp(auth_str.c_str(), "fifo:", 5) == 0 ) {
             auto fd = open(auth_str.c_str() + 5, O_RDWR|O_CLOEXEC);
+#ifdef __OS2__
+            if(fd > 0)
+                fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
             if(fd > 0) {
                 return ::std::make_unique<JobServer_Client>(fd);
             }

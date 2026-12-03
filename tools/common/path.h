@@ -38,6 +38,11 @@ public:
         return m_str != "";
     }
     bool is_absolute() const {
+#ifdef __OS2__
+        // OS/2: "X:/..." is also absolute
+        if( m_str.size() >= 2 && m_str[1] == ':' )
+            return true;
+#endif
         return m_str != "" && m_str[0] == '/';
     }
 

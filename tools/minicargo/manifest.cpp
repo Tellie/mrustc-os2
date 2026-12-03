@@ -20,6 +20,8 @@
 # define TARGET_NAME    "i586-windows-msvc"
 #elif defined(__NetBSD__)
 # define TARGET_NAME "x86_64-unknown-netbsd"
+#elif defined(__OS2__)
+# define TARGET_NAME "i686-pc-os2"
 #else
 # define TARGET_NAME "x86_64-unknown-linux-gnu"
 #endif

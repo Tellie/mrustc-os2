@@ -288,7 +288,12 @@ bool JobList::wait_one(bool block)
     rv = os_support::Process::handle_status(status);
 #else
     int status = -1;
+#ifdef __OS2__
+    // kLIBC: wait for any child (process groups are not reliable here)
+    auto pid = waitpid(-1, &status, block ? 0 : WNOHANG);
+#else
     auto pid = waitpid(0, &status, block ? 0 : WNOHANG);
+#endif
     if(pid == 0) {
         if(block) {
             ::std::cerr << "`waitpid` returned zero when blocking?!" << std::endl;

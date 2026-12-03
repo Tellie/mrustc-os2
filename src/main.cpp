@@ -419,7 +419,7 @@ int main(int argc, char *argv[])
         crate.set_crate_name( crate_name );
 
         if( params.outfile == "" ) {
-        #ifdef WIN32
+        #if defined(WIN32) || defined(__OS2__)
         # define EXESUF ".exe"
         #else
         # define EXESUF ""
