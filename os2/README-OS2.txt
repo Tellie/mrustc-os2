@@ -95,7 +95,7 @@ alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
 
 
-ClamAV 1.4.7 - het Rust-deel (kit v015-v020)
+ClamAV 1.4.7 - het Rust-deel (kit v015-v021)
 --------------------------------------
 Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
 
@@ -126,6 +126,9 @@ daarom een vaste uitvoer uit os2\clamav\script-overrides\. Daarvoor
 gebruikt minicargo een override nu per crate (fix-008); andere scripts
 (typenum, rustfft, clamav_rust) draaien gewoon.
 Komend van v017: os2\build-os2.cmd patch, dan minicargo, dan clamav.
+#[export_name] (v021): mrustc kende #[export_name = "..."] niet, waardoor
+o.a. evidence_num_alerts en fuzzy_hash_calculate_image een interne naam
+kregen (fix-009). Komend van v020: patch, mrustc, clamav.
 
 Let op:
 - De C-code van sommige crates is groot (image ~78 MB, moxcms ~52 MB,

@@ -398,6 +398,10 @@ class CHandler_LinkName:
     }
 };
 STATIC_DECORATOR("link_name", CHandler_LinkName);
+// OS/2 port fix: #[export_name = "..."] sets the symbol name of a defined item,
+// which is what link_name does for definitions in mrustc.
+class CHandler_ExportName: public CHandler_LinkName {};
+STATIC_DECORATOR("export_name", CHandler_ExportName);
 
 class CHandler_LinkSection:
     public ExpandDecorator
@@ -643,6 +647,20 @@ class CHandler_Unsafe:
                 }
                 else if(auto* e = i.opt_Static()) {
                     e->m_markings.link_name = path.nodes.back().c_str();
+                }
+                else {
+                    ERROR(sp, E0000, "#[unsafe(" << ident << ")] on bad item: " << i.tag_str());
+                }
+            }
+            else if( ident == "export_name" ) {
+                // OS/2 port fix: #[unsafe(export_name = "...")]
+                lex.getTokenCheck(TOK_EQUAL);
+                auto s = lex.getTokenCheck(TOK_STRING).str();
+                if(auto* e = i.opt_Function()) {
+                    e->m_markings.link_name = s;
+                }
+                else if(auto* e = i.opt_Static()) {
+                    e->m_markings.link_name = s;
                 }
                 else {
                     ERROR(sp, E0000, "#[unsafe(" << ident << ")] on bad item: " << i.tag_str());
