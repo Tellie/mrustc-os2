@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v013
+mrustc voor OS/2 / ArcaOS - bouwkit v014
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -149,6 +149,10 @@ Bekende aandachtspunten
 - Diagnose (v013): mrustc geeft bij een panic geen bestand/regel mee. De
   pthread-controles in std hebben daarom een eigen label ("key/unix.rs:37"
   en zo) gekregen, zodat een mislukte controle te herleiden is.
+- Let op (mrustc): een tijdelijke MutexGuard leeft onder mrustc langer dan
+  onder rustc (tot het einde van de hele expressie). Twee keer lock() op
+  dezelfde Mutex in een expressie geeft dan "fmutex deadlock: Recursive
+  mutex!". Haal de waarde eerst op in een eigen let-regel.
 - Patches worden bijgehouden in .os2-patches-applied (in de broncodemap
   en in vendor/libc-*), zodat fix-patches op hetzelfde bestand kunnen.
 - De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,

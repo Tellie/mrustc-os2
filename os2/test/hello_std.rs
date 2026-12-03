@@ -95,11 +95,10 @@ fn main() {
         }));
     }
     let sum: u32 = handles.into_iter().map(|h| h.join().unwrap()).sum();
-    check(
-        &format!("4 threads x 1000 = {}", *counter.lock().unwrap()),
-        *counter.lock().unwrap() == 4000 && sum == 60,
-        &mut fails,
-    );
+    // Lock een keer en lees de waarde: twee lock()-aanroepen in een
+    // expressie houden onder mrustc de eerste guard nog vast (deadlock).
+    let total = *counter.lock().unwrap();
+    check(&format!("4 threads x 1000 = {total}"), total == 4000 && sum == 60, &mut fails);
 
     // --- HashMap (gebruikt de random-seed van het OS)
     let mut m = HashMap::new();
