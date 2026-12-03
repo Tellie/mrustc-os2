@@ -106,8 +106,12 @@ fn main() {
         println!("  pthread_mutex_destroy    = {}", libc::pthread_mutex_destroy(m.as_mut_ptr()));
         println!("  pthread_mutexattr_destroy= {}", libc::pthread_mutexattr_destroy(ma.as_mut_ptr()));
 
+        let mut sm: libc::pthread_mutex_t = libc::PTHREAD_MUTEX_INITIALIZER;
+        println!("  mutex_destroy(ongebruikte INITIALIZER) = {} (22 = EINVAL; std accepteert dat nu)", libc::pthread_mutex_destroy(&mut sm));
+
         let mut key: libc::pthread_key_t = 0;
         println!("  pthread_key_create       = {} (key={})", libc::pthread_key_create(&mut key, None), key);
+        println!("  pthread_key_delete       = {}", libc::pthread_key_delete(key));
         println!("  pthread_setspecific      = {}", libc::pthread_setspecific(key, 0x1234 as *const _));
         println!("  pthread_getspecific      = {:p}", libc::pthread_getspecific(key));
     }

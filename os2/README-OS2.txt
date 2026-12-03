@@ -1,4 +1,4 @@
-mrustc voor OS/2 / ArcaOS - bouwkit v011
+mrustc voor OS/2 / ArcaOS - bouwkit v012
 =========================================
 
 Doel: mrustc (Rust -> C compiler, v0.12.0, Rust 1.90.0) op OS/2 laten
@@ -142,6 +142,10 @@ Bekende aandachtspunten
   HP Victus ~10000x te langzaam. Instant gebruikt daarom de OS/2-
   millisecondeteller (QSV_MS_COUNT, via rust_os2_compat.c); resolutie is
   een timer-tick.
+- Threads (v012): pthread-os2 geeft EINVAL bij pthread_mutex_destroy van
+  een nooit gebruikte mutex (PTHREAD_MUTEX_INITIALIZER); std accepteert
+  dat nu op OS/2 (zoals op AIX/DragonFly), en slaat het vernietigen van
+  een nooit gebruikte condvar over.
 - Patches worden bijgehouden in .os2-patches-applied (in de broncodemap
   en in vendor/libc-*), zodat fix-patches op hetzelfde bestand kunnen.
 - De libc-crate linkt op OS/2 met: rust_os2 (uit deze kit), pthread,

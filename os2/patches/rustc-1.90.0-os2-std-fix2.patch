@@ -1,0 +1,43 @@
+diff --git a/library/std/src/sys/pal/unix/sync/condvar.rs b/library/std/src/sys/pal/unix/sync/condvar.rs
+index efa6f8d7..1f96fcd6 100644
+--- a/library/std/src/sys/pal/unix/sync/condvar.rs
++++ b/library/std/src/sys/pal/unix/sync/condvar.rs
+@@ -161,12 +161,19 @@ unsafe impl Send for Condvar {}
+ impl Drop for Condvar {
+     #[inline]
+     fn drop(&mut self) {
++        // OS/2 (pthread-os2): destroying a condvar that still holds
++        // PTHREAD_COND_INITIALIZER (never used) dereferences it; skip it.
++        #[cfg(target_os = "os2")]
++        if unsafe { *self.raw() } == libc::PTHREAD_COND_INITIALIZER {
++            return;
++        }
+         let r = unsafe { libc::pthread_cond_destroy(self.raw()) };
+-        if cfg!(target_os = "dragonfly") {
++        if cfg!(any(target_os = "dragonfly", target_os = "os2")) {
+             // On DragonFly pthread_cond_destroy() returns EINVAL if called on
+             // a condvar that was just initialized with
+             // libc::PTHREAD_COND_INITIALIZER. Once it is used or
+             // pthread_cond_init() is called, this behaviour no longer occurs.
++            // OS/2 (pthread-os2) also returns EINVAL for a never-used condvar.
+             debug_assert!(r == 0 || r == libc::EINVAL);
+         } else {
+             debug_assert_eq!(r, 0);
+diff --git a/library/std/src/sys/pal/unix/sync/mutex.rs b/library/std/src/sys/pal/unix/sync/mutex.rs
+index 557e70af..060618b6 100644
+--- a/library/std/src/sys/pal/unix/sync/mutex.rs
++++ b/library/std/src/sys/pal/unix/sync/mutex.rs
+@@ -111,11 +111,11 @@ fn drop(&mut self) {
+         // `PTHREAD_MUTEX_INITIALIZER`, which is valid at all locations. Thus,
+         // this call always destroys a valid mutex.
+         let r = unsafe { libc::pthread_mutex_destroy(self.raw()) };
+-        if cfg!(any(target_os = "aix", target_os = "dragonfly")) {
++        if cfg!(any(target_os = "aix", target_os = "dragonfly", target_os = "os2")) {
+             // On AIX and DragonFly pthread_mutex_destroy() returns EINVAL if called
+             // on a mutex that was just initialized with libc::PTHREAD_MUTEX_INITIALIZER.
+             // Once it is used (locked/unlocked) or pthread_mutex_init() is called,
+-            // this behaviour no longer occurs.
++            // this behaviour no longer occurs. OS/2 (pthread-os2) does the same.
+             debug_assert!(r == 0 || r == libc::EINVAL);
+         } else {
+             debug_assert_eq!(r, 0);
