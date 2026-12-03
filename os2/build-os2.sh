@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v015
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v016
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -38,7 +38,7 @@
 
 set -u
 
-KIT_VERSION=v015
+KIT_VERSION=v016
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -501,6 +501,17 @@ step_clamav() {
     fi
 
     # 3. OS/2-patch voor ClamAV's Rust-code en vendored crates
+    #    Sommige vendored bestanden hebben CRLF-regeleinden; de patch heeft LF.
+    #    Zet de bestanden die de patch raakt eerst om naar LF.
+    if [ ! -f "$CLAMAVSRC/.os2-crlf-done" ]; then
+        for _f in $(sed -n 's|^+++ b/||p' "$_cp" | tr -d '\r'); do
+            if [ -f "$CLAMAVSRC/$_f" ] && grep -q "$(printf '\r')" "$CLAMAVSRC/$_f"; then
+                echo "    CRLF -> LF: $_f"
+                sed 's/\r$//' "$CLAMAVSRC/$_f" > "$CLAMAVSRC/$_f.lf" && mv -f "$CLAMAVSRC/$_f.lf" "$CLAMAVSRC/$_f"
+            fi
+        done
+        : > "$CLAMAVSRC/.os2-crlf-done"
+    fi
     apply_patch_in "$CLAMAVSRC" "$_cp"
 
     # 4. proc_macro-bibliotheek van mrustc (nodig voor thiserror, paste, ...)
