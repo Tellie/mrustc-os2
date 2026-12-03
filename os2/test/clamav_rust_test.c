@@ -15,6 +15,10 @@
 
 #include "clamav_rust_test_images.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef void *evidence_t;
 typedef void *fuzzyhashmap_t;
 typedef struct FFIError FFIError;
@@ -50,6 +54,10 @@ int cli_magic_scan_buff(void) { return 0; }
 int cli_matchmeta(void) { return 0; }
 int cli_versig2(void) { return 0; }
 int lsig_increment_subsig_match(void) { return 0; }
+
+#ifdef __cplusplus
+}
+#endif
 
 static int fails = 0;
 #define CHECK(cond, what) do { \

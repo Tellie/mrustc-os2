@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v019
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v020
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -38,7 +38,7 @@
 
 set -u
 
-KIT_VERSION=v019
+KIT_VERSION=v020
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -418,6 +418,157 @@ step_diag() {
     [ -f "$OUTDIR/libstd.rlib.o" ] || die "eerst: std"
     fix_stdatomic
     build_std_prog diag_std
+    say "uitvoeren (uitvoer ook in $LOGDIR/diag-run.log):"
+    "$OUTDIR/diag_std.exe" 2>&1 | tee "$LOGDIR/diag-run.log"
+}
+
+step_std() {
+    need_root
+    [ -f "$MRUSTC_EXE" ] || die "eerst: mrustc"
+    [ -f "$MINICARGO_EXE" ] || die "eerst: minicargo"
+    [ -f "$RUSTCSRC/library/std/src/lib.rs" ] || die "eerst: rustsrc"
+    patch_rustsrc
+    fix_stdatomic
+    mkdir -p "$OUTDIR"
+
+    # librust_os2.a: functies die kLIBC mist (de libc-crate linkt ermee)
+    say "librust_os2.a bouwen (support/rust_os2_compat.c)"
+    run_logged std-compat sh -c "$CC_OS2 -O2 -c '$KIT_DIR/support/rust_os2_compat.c' -o '$OUTDIR/rust_os2_compat.o' && \
+        rm -f '$OUTDIR/librust_os2.a' && ar rcs '$OUTDIR/librust_os2.a' '$OUTDIR/rust_os2_compat.o'"
+
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    say "libstd bouwen (dit duurt lang: std is veel groter dan core)"
+    STD_ENV_ARCH=x86; export STD_ENV_ARCH
+    run_logged std "$MINICARGO_EXE" $_j \
+        --vendor-dir "$RUSTCSRC/vendor" \
+        --script-overrides "script-overrides/stable-$RUSTC_VERSION-linux" \
+        --manifest-overrides "rustc-$RUSTC_VERSION-overrides.toml" \
+        --output-dir "$OUTDIR" \
+        --target $TARGET \
+        "$RUSTCSRC/library/std"
+    [ -f "$OUTDIR/libstd.rlib.o" ] || die "$OUTDIR/libstd.rlib.o ontbreekt"
+    build_std_prog hello_std
+    say "uitvoeren:"
+    if "$OUTDIR/hello_std.exe" een twee; then
+        say "GELUKT - Rust std draait op OS/2"
+    else
+        die "hello_std.exe gaf een fout terug"
+    fi
+}
+
+
+# --- ClamAV: het Rust-deel (libclamav_rust) ---------------------------------
+# minicargo draait hier ZONDER --target: op OS/2 zijn host en target gelijk
+# (i686-pc-os2), en zo worden build-scripts en proc-macro's met dezelfde std
+# in $OUTDIR gebouwd als de crates zelf.
+step_clamav() {
+    need_root
+    [ -f "$MRUSTC_EXE" ] || die "eerst: mrustc"
+    [ -f "$MINICARGO_EXE" ] || die "eerst: minicargo"
+    [ -f "$OUTDIR/libstd.rlib.o" ] || die "eerst: std"
+    [ -f "$OUTDIR/librust_os2.a" ] || die "eerst: std (librust_os2.a ontbreekt)"
+    _cp=$KIT_DIR/patches/clamav-$CLAMAV_VERSION-os2-rust.patch
+    [ -f "$_cp" ] || die "geen patch voor ClamAV $CLAMAV_VERSION ($_cp)"
+    patch_rustsrc
+    fix_stdatomic
+
+    # 1. broncode
+    if [ ! -f "$CLAMAVSRC/libclamav_rust/Cargo.toml" ]; then
+        if [ ! -f "$CLAMAV_TARBALL" ]; then
+            say "$CLAMAV_TARBALL downloaden"
+            curl -fL -o "$CLAMAV_TARBALL.part" \
+                "https://www.clamav.net/downloads/production/$CLAMAV_TARBALL" \
+                || die "download mislukt - zet $CLAMAV_TARBALL zelf in $ROOT"
+            mv "$CLAMAV_TARBALL.part" "$CLAMAV_TARBALL"
+        fi
+        say "uitpakken: $CLAMAVSRC"
+        if ! tar -xzf "$CLAMAV_TARBALL" > "$LOGDIR/clamav-tar.log" 2>&1; then
+            warn "tar meldde fouten, zie $LOGDIR/clamav-tar.log"
+        fi
+        [ -f "$CLAMAVSRC/libclamav_rust/Cargo.toml" ] || die "$CLAMAVSRC/libclamav_rust ontbreekt na uitpakken"
+    fi
+
+    # 2. libc-crate: ClamAV's eigen libc (0.2.155) kent OS/2 niet; vervang hem
+    #    door de OS/2-gepatchte 0.2.174 uit $RUSTCSRC/vendor (zelfde als voor std)
+    _vl=$CLAMAVSRC/.cargo/vendor/libc
+    if ! grep -q '^version = "0.2.174"' "$_vl/Cargo.toml" 2>/dev/null; then
+        _src=$(vendor_dir_of libc 0.2.174) || die "vendor/libc 0.2.174 niet gevonden in $RUSTCSRC/vendor"
+        say "libc-crate vervangen: $_src -> $_vl"
+        rm -rf "$_vl" && cp -r "$_src" "$_vl" || die "kopieren van libc mislukt"
+        rm -f "$_vl/.os2-patches-applied"
+    else
+        echo "    libc 0.2.174 (OS/2) staat er al"
+    fi
+
+    # 3. OS/2-patch voor ClamAV's Rust-code en vendored crates
+    #    Twee vendored bestanden hebben CRLF-regeleinden in de tarball; die
+    #    worden in hun geheel vervangen (een patch faalt daar op OS/2).
+    for _f in bytemuck/src/checked.rs rustfft/build.rs; do
+        cp -f "$KIT_DIR/clamav/replace/$_f" "$CLAMAVSRC/.cargo/vendor/$_f" \
+            || die "vervangen van .cargo/vendor/$_f mislukt"
+        echo "    vervangen: .cargo/vendor/$_f"
+    done
+    apply_patch_in "$CLAMAVSRC" "$_cp"
+
+    # 4. proc_macro-bibliotheek van mrustc (nodig voor thiserror, paste, ...)
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    if [ ! -f "$OUTDIR/libproc_macro.rlib" ]; then
+        say "libproc_macro bouwen (voor de proc-macro-crates)"
+        run_logged clamav-procmacro "$MINICARGO_EXE" $_j --output-dir "$OUTDIR" lib/libproc_macro
+    fi
+
+    # 5. libclamav_rust en alle afhankelijkheden
+    say "libclamav_rust bouwen (~100 crates; image/tiff/moxcms zijn groot - reken op uren)"
+    # build-scripts die `rustc` willen starten krijgen een vaste uitvoer
+    # (std kan op OS/2 nog geen processen starten); zie script-overrides\README.txt
+    run_logged clamav-rust "$MINICARGO_EXE" $_j \
+        --vendor-dir "$CLAMAVSRC/.cargo/vendor" \
+        --script-overrides "$KIT_DIR/clamav/script-overrides" \
+        --output-dir "$OUTDIR" \
+        "$CLAMAVSRC/libclamav_rust"
+    [ -f "$OUTDIR/libclamav_rust.rlib.o" ] || die "$OUTDIR/libclamav_rust.rlib.o ontbreekt"
+
+    # 6. alles in een statische bibliotheek: alle crate-objecten (uit de .d-file),
+    #    std en de shims voor een C-programma
+    say "libclamav_rust.a samenstellen"
+    $CC_OS2 -O2 -c "$KIT_DIR/support/rust_std_shims.c" -o "$OUTDIR/rust_std_shims.o" \
+        || die "rust_std_shims.c compileren mislukt"
+    _objs=$(tr -s ' \t\\\r' '\n\n\n\n' < "$OUTDIR/libclamav_rust.rlib.d" | sed -n '/\.rlib$/p' | sort -u | sed 's/$/.o/')
+    _n=0
+    for _o in $_objs; do
+        [ -f "$_o" ] || die "object ontbreekt: $_o"
+        _n=$((_n + 1))
+    done
+    # Korte member-namen (r001.o, ...): de a.out-linker van OS/2 kan niet met
+    # lange namen zoals libclamav_rust.rlib.o in een archief.
+    _ad=$OUTDIR/clamav-ar
+    rm -rf "$_ad" && mkdir -p "$_ad" || die "kan $_ad niet maken"
+    _i=0
+    _members=""
+    for _o in "$OUTDIR/libclamav_rust.rlib.o" $_objs "$OUTDIR/rust_std_shims.o" "$OUTDIR/rust_os2_compat.o"; do
+        _i=$((_i + 1))
+        _m=$(printf 'r%03d.o' $_i)
+        cp "$_o" "$_ad/$_m" || die "kopieren van $_o mislukt"
+        echo "$_m  $_o" >> "$_ad/members.txt"
+        _members="$_members $_m"
+    done
+    rm -f "$OUTDIR/libclamav_rust.a"
+    ( cd "$_ad" && ar rcs ../libclamav_rust.a $_members ) || die "ar mislukt"
+    echo "    lijst van de members: $_ad/members.txt"
+    cp "$KIT_DIR/clamav/clamav_rust.h" "$OUTDIR/clamav_rust.h"
+    echo "    $OUTDIR/libclamav_rust.a ($_n crates + std + shims)"
+    echo "    $OUTDIR/clamav_rust.h    (C-header, normaal door cbindgen gemaakt)"
+
+    # 7. test vanuit C (zonder de rest van libclamav)
+    say "clamav_rust_test.c linken met libclamav_rust.a"
+    # eerst als C compileren (g++ zou een .c-bestand als C++ compileren),
+    # dan met g++ linken (voor libgcc_eh / _Unwind_*)
+    run_logged clamav-test-cc $CC_OS2 -O1 -I"$KIT_DIR/test" \
+        -c "$KIT_DIR/test/clamav_rust_test.c" -o "$OUTDIR/clamav_rust_test.o"
+    run_logged clamav-test-link g++ $OS2_LDFLAGS \
+        "$OUTDIR/clamav_rust_test.o" "$OUTDIR/libclamav_rust.a" \
+        -L"$OUTDIR" -lrust_os2 -lpthread -lsocket -lcx -lm \
+        -o "$OUTDIR/clamav_rust_test.exe"
     say "uitvoeren (uitvoer ook in $LOGDIR/diag-run.log):"
     "$OUTDIR/diag_std.exe" 2>&1 | tee "$LOGDIR/diag-run.log"
 }
