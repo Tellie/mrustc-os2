@@ -1,0 +1,500 @@
+diff --git a/Makefile b/Makefile
+index 4317d2c..59ecd04 100644
+--- a/Makefile
++++ b/Makefile
+@@ -171,6 +171,9 @@ $(BIN): $(OBJDIR)main.o bin/mrustc.a bin/common_lib.a
+ 	@echo [CXX] -o $@
+ ifeq ($(OS),Windows_NT)
+ 	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJDIR)main.o -Wl,--whole-archive bin/mrustc.a bin/common_lib.a -Wl,--no-whole-archive $(LIBS)
++else ifneq ($(OS2_BUILD),)
++	# OS/2: no --whole-archive in the OS/2 linkers, link the objects directly
++	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJ) bin/common_lib.a $(LIBS)
+ else ifeq ($(shell uname -s || echo not),Darwin)
+ 	$V$(CXX) -o $@ $(LINKFLAGS) $(OBJDIR)main.o -Wl,-all_load bin/mrustc.a bin/common_lib.a $(LIBS)
+ else
+diff --git a/src/expand/proc_macro.cpp b/src/expand/proc_macro.cpp
+index 1302ac5..e6c35fe 100644
+--- a/src/expand/proc_macro.cpp
++++ b/src/expand/proc_macro.cpp
+@@ -27,7 +27,7 @@
+ # include <sys/wait.h>
+ #endif
+ 
+-#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__) || defined(__APPLE__)
++#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__) || defined(__APPLE__) || defined(__OS2__)
+ extern char **environ;
+ #endif
+ 
+diff --git a/src/main.cpp b/src/main.cpp
+index b2d48a4..0ed0fc7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -419,7 +419,7 @@ int main(int argc, char *argv[])
+         crate.set_crate_name( crate_name );
+ 
+         if( params.outfile == "" ) {
+-        #ifdef WIN32
++        #if defined(WIN32) || defined(__OS2__)
+         # define EXESUF ".exe"
+         #else
+         # define EXESUF ""
+diff --git a/src/trans/codegen_c.cpp b/src/trans/codegen_c.cpp
+index 77d82c3..003ecab 100644
+--- a/src/trans/codegen_c.cpp
++++ b/src/trans/codegen_c.cpp
+@@ -1324,7 +1324,9 @@ namespace {
+                     args.push_back("-g");
+                 }
+                 // TODO: Why?
+-                args.push_back("-fPIC");
++                // OS/2: no PIC needed (and not wanted) for LX executables/DLLs
++                if( Target_GetCurSpec().m_os_name != "os2" )
++                    args.push_back("-fPIC");
+                 args.push_back("-o");
+                 switch(out_ty)
+                 {
+@@ -2460,7 +2462,7 @@ namespace {
+             emit_static_ty(type, p, /*is_proto=*/true);
+             if( linkage_name != "" && m_compiler == Compiler::Gcc)
+             {
+-                if (Target_GetCurSpec().m_os_name == "macos") // Not macOS only, but all Apple platforms.
++                if (Target_GetCurSpec().m_os_name == "macos" || Target_GetCurSpec().m_os_name == "os2") // Apple platforms and OS/2: C symbols get a leading underscore
+                     m_of << " asm(\"_" << linkage_name << "\")";
+                 else
+                     m_of << " asm(\"" << linkage_name << "\")";
+@@ -2864,7 +2866,7 @@ namespace {
+                 switch(m_compiler)
+                 {
+                 case Compiler::Gcc:
+-                    if (Target_GetCurSpec().m_os_name == "macos") // Not macOS only, but all Apple platforms.
++                    if (Target_GetCurSpec().m_os_name == "macos" || Target_GetCurSpec().m_os_name == "os2") // Apple platforms and OS/2: C symbols get a leading underscore
+                         m_of << " asm(\"_" << item.m_linkage.name << "\")";
+                     else
+                         m_of << " asm(\"" << item.m_linkage.name << "\")";
+diff --git a/src/trans/target.cpp b/src/trans/target.cpp
+index b864d2b..6f24d21 100644
+--- a/src/trans/target.cpp
++++ b/src/trans/target.cpp
+@@ -434,6 +434,16 @@ namespace
+                 ARCH_X86
+                 };
+         }
++        else if(target_name == "i686-pc-os2" || target_name == "i686-pc-os2-emx" || target_name == "i386-pc-os2-emx")
++        {
++            // OS/2 (ArcaOS) with kLIBC and the bitwiseworks/Paul Smedley gcc.
++            // - No -ffunction-sections/--gc-sections/--start-group (not supported by the OS/2 linkers)
++            // - No -pthread/-latomic: add libraries via linker-opts in a TOML target if required
++            return TargetSpec {
++                "unix", "os2", "", {CodegenMode::Gnu11, true, "i686-pc-os2-emx", {}, {}, {}},
++                ARCH_X86
++                };
++        }
+         else if(target_name == "x86_64-linux-gnu" || target_name == "x86_64-unknown-linux-gnu")
+         {
+             return TargetSpec {
+diff --git a/tools/common/jobserver.cpp b/tools/common/jobserver.cpp
+index 4ecd38e..f4df47d 100644
+--- a/tools/common/jobserver.cpp
++++ b/tools/common/jobserver.cpp
+@@ -22,6 +22,10 @@
+ # include <thread>
+ # include <vector>
+ #endif
++#if defined(__OS2__) && !defined(O_CLOEXEC)
++// kLIBC has no O_CLOEXEC: open without it and set FD_CLOEXEC afterwards
++# define O_CLOEXEC 0
++#endif
+ 
+ #ifdef _WIN32
+ class JobServer_Client: public JobServer
+@@ -148,7 +152,7 @@ class JobServer_Server: public JobServer
+             , m_wr_fd(-1)
+             , m_rd_fd(-1)
+         {
+-#if 1 && (_POSIX_C_SOURCE >= 200809L)
++#if 1 && (_POSIX_C_SOURCE >= 200809L) && !defined(__OS2__)   // OS/2: no mkfifo in /tmp, use a pipe
+             char buf[] = "/tmp/mrustc-jobserverXXXXXX";
+             m_path = ::std::string(mkdtemp(buf));
+             if( mkfifo((m_path + "/fifo").c_str(), 0600) != 0 ) {
+@@ -265,6 +269,10 @@ public:
+         // - Named pipe: `fifo:PATH`
+         if( std::strncmp(auth_str.c_str(), "fifo:", 5) == 0 ) {
+             auto fd = open(auth_str.c_str() + 5, O_RDWR|O_CLOEXEC);
++#ifdef __OS2__
++            if(fd > 0)
++                fcntl(fd, F_SETFD, FD_CLOEXEC);
++#endif
+             if(fd > 0) {
+                 return ::std::make_unique<JobServer_Client>(fd);
+             }
+diff --git a/tools/common/path.cpp b/tools/common/path.cpp
+index f8def37..d4fee93 100644
+--- a/tools/common/path.cpp
++++ b/tools/common/path.cpp
+@@ -46,6 +46,10 @@ helpers::path helpers::path::to_absolute() const
+ 
+     if(this->m_str[0] == SEP)
+         return *this;
++#ifdef __OS2__
++    if(this->m_str.size() >= 2 && this->m_str[1] == ':')
++        return *this;
++#endif
+ 
+     #if _WIN32
+     char cwd[1024];
+diff --git a/tools/common/path.h b/tools/common/path.h
+index f0e0273..36dc37a 100644
+--- a/tools/common/path.h
++++ b/tools/common/path.h
+@@ -38,6 +38,11 @@ public:
+         return m_str != "";
+     }
+     bool is_absolute() const {
++#ifdef __OS2__
++        // OS/2: "X:/..." is also absolute
++        if( m_str.size() >= 2 && m_str[1] == ':' )
++            return true;
++#endif
+         return m_str != "" && m_str[0] == '/';
+     }
+ 
+diff --git a/tools/common/target_detect.h b/tools/common/target_detect.h
+index 2a5eafb..2e37d0b 100644
+--- a/tools/common/target_detect.h
++++ b/tools/common/target_detect.h
+@@ -143,6 +143,9 @@
+ # else
+ #  warning "Unable to detect a suitable default target (Haiku)"
+ # endif
++// - OS/2 (kLIBC/EMX gcc)
++#elif defined(__OS2__)
++# define DEFAULT_TARGET_NAME "i686-pc-os2"
+ // - Unknown
+ #else
+ # warning "Unable to detect a suitable default target"
+diff --git a/tools/minicargo/Makefile b/tools/minicargo/Makefile
+index 1bfae41..4eb2743 100644
+--- a/tools/minicargo/Makefile
++++ b/tools/minicargo/Makefile
+@@ -44,6 +44,7 @@ $(BIN): $(OBJS) ../../bin/common_lib.a
+ 	@echo [CXX] -o $@
+ 	$V$(CXX) -o $@ $(OBJS) ../../bin/common_lib.a $(LINKFLAGS)
+ ifeq ($(OS),Windows_NT)
++else ifneq ($(OS2_BUILD),)
+ else ifeq ($(shell uname -s || echo not),Darwin)
+ else
+ 	$(OBJCOPY) --only-keep-debug $(BIN) $(BIN).debug
+diff --git a/tools/minicargo/build.cpp b/tools/minicargo/build.cpp
+index 495438a..4d285fd 100644
+--- a/tools/minicargo/build.cpp
++++ b/tools/minicargo/build.cpp
+@@ -27,6 +27,9 @@
+ #ifdef _WIN32
+ # define EXESUF ".exe"
+ # define DLLSUF ".dll"
++#elif defined(__OS2__)
++# define EXESUF ".exe"
++# define DLLSUF ".dll"
+ #else
+ # define EXESUF ""
+ # define DLLSUF ".so"
+@@ -1069,6 +1072,11 @@ RunnableJob Job_Codegen::start()
+     args.push_back(std::move(line));
+     #else
+     const auto* exe = getenv("SHELL");
++    #ifdef __OS2__
++    // CMD.EXE users usually have no SHELL set: fall back to sh from PATH
++    if( !exe || !*exe )
++        exe = "sh";
++    #endif
+     args.push_back("-c");
+     args.push_back(std::move(line));
+     StringListKV    env;
+diff --git a/tools/minicargo/jobs.cpp b/tools/minicargo/jobs.cpp
+index e3c8145..a2eb207 100644
+--- a/tools/minicargo/jobs.cpp
++++ b/tools/minicargo/jobs.cpp
+@@ -288,7 +288,12 @@ bool JobList::wait_one(bool block)
+     rv = os_support::Process::handle_status(status);
+ #else
+     int status = -1;
++#ifdef __OS2__
++    // kLIBC: wait for any child (process groups are not reliable here)
++    auto pid = waitpid(-1, &status, block ? 0 : WNOHANG);
++#else
+     auto pid = waitpid(0, &status, block ? 0 : WNOHANG);
++#endif
+     if(pid == 0) {
+         if(block) {
+             ::std::cerr << "`waitpid` returned zero when blocking?!" << std::endl;
+diff --git a/tools/minicargo/manifest.cpp b/tools/minicargo/manifest.cpp
+index 5e280b0..869b980 100644
+--- a/tools/minicargo/manifest.cpp
++++ b/tools/minicargo/manifest.cpp
+@@ -20,6 +20,8 @@
+ # define TARGET_NAME    "i586-windows-msvc"
+ #elif defined(__NetBSD__)
+ # define TARGET_NAME "x86_64-unknown-netbsd"
++#elif defined(__OS2__)
++# define TARGET_NAME "i686-pc-os2"
+ #else
+ # define TARGET_NAME "x86_64-unknown-linux-gnu"
+ #endif
+diff --git a/tools/minicargo/manifest.h b/tools/minicargo/manifest.h
+index 545ae38..801b9e7 100644
+--- a/tools/minicargo/manifest.h
++++ b/tools/minicargo/manifest.h
+@@ -15,7 +15,14 @@
+ #include <path.h>
+ #include "cfg.hpp"
+ 
+-#ifdef __OpenBSD__
++#ifdef __OS2__
++// kLIBC also defines major()/minor() as macros. Pull in the headers that
++// define them first, so they cannot come back after the #undef below.
++# include <sys/types.h>
++# include <unistd.h>
++# include <sys/stat.h>
++#endif
++#if defined(__OpenBSD__) || defined(__OS2__)
+ // major() and minor() are defined as macros in <sys/types.h> on OpenBSD
+ // see: https://man.openbsd.org/major.3
+ # undef major
+diff --git a/tools/minicargo/os.cpp b/tools/minicargo/os.cpp
+index bf81eb5..ead14d8 100644
+--- a/tools/minicargo/os.cpp
++++ b/tools/minicargo/os.cpp
+@@ -27,11 +27,21 @@ extern "C" {
+ # include <unistd.h>    // open/chdir/
+ # include <sys/stat.h>  // mkdir?
+ # include <fcntl.h>  // O_*
++#ifndef __OS2__
+ # include <spawn.h> // posix_spawn
++#endif
+ # include <sys/wait.h>  // waitpid
+ # include <limits.h>    // PATH_MAX
+ extern char **environ;
+ }
++# ifdef __OS2__
++#  include <stdlib.h>   // _execname, _chdir2
++#  include "os2_spawn.h"    // posix_spawn() replacement using spawnvpe()
++// kLIBC hides these EMX extensions in <stdlib.h> under -std=c++14
++// (__STRICT_ANSI__), so declare them here.
++extern "C" int _execname(char *dst, size_t size);
++extern "C" int _chdir2(const char *path);
++# endif
+ #endif
+ #ifdef __APPLE__
+ # include <mach-o/dyld.h>
+@@ -267,7 +277,15 @@ Process Process::spawn(
+         static ::std::mutex s_chdir_mutex;
+         ::std::lock_guard<::std::mutex> lh { s_chdir_mutex };
+ #endif
++#ifdef __OS2__
++        // OS/2: no O_DIRECTORY/fchdir - remember the cwd (incl. drive) as a string
++        char saved_cwd[PATH_MAX];
++        if( !getcwd(saved_cwd, sizeof(saved_cwd)) )
++            saved_cwd[0] = '\0';
++        #define chdir _chdir2   // also switches the current drive
++#else
+         auto fd_cwd = open(".", O_DIRECTORY);
++#endif
+ 
+         if( working_directory != ::helpers::path() ) {
+             if( chdir(working_directory.str().c_str()) != 0 ) {
+@@ -289,11 +307,18 @@ Process Process::spawn(
+             throw ::std::runtime_error("Unable to spawn process");
+         }
+         if( working_directory != ::helpers::path() ) {
++#ifdef __OS2__
++            if( saved_cwd[0] == '\0' || chdir(saved_cwd) != 0 ) {
++#else
+             if( fchdir(fd_cwd) != 0 ) {
++#endif
+                 ::std::cerr << "Restoring CWD failed" << std::endl;
+                 exit(1);
+             }
+         }
++#ifdef __OS2__
++        #undef chdir
++#endif
+     }
+     posix_spawn_file_actions_destroy(&fa);
+     if(capture_stderr) {
+@@ -455,6 +480,12 @@ const helpers::path& get_mrustc_path()
+             // Buffer populated
+         }
+         else
++# elif defined(__OS2__)
++        if( _execname(buf, sizeof(buf)) == 0 )
++        {
++            // Buffer populated
++        }
++        else
+ # else
+         #   warning "Can't runtime determine path to minicargo"
+ # endif
+@@ -465,7 +496,11 @@ const helpers::path& get_mrustc_path()
+ 
+         ::helpers::path minicargo_path { buf };
+         minicargo_path.pop_component();
++# ifdef __OS2__
++        s_compiler_path = (minicargo_path / "mrustc.exe").normalise();
++# else
+         s_compiler_path = (minicargo_path / "mrustc").normalise();
++# endif
+ #endif
+     }
+     return s_compiler_path;
+diff --git a/tools/minicargo/os2_spawn.h b/tools/minicargo/os2_spawn.h
+new file mode 100644
+index 0000000..bbef495
+--- /dev/null
++++ b/tools/minicargo/os2_spawn.h
+@@ -0,0 +1,146 @@
++/*
++ * minicargo - OS/2 (kLIBC) support
++ *
++ * tools/minicargo/os2_spawn.h
++ * - Minimal posix_spawn() replacement for OS/2.
++ *
++ * kLIBC has no (reliable) <spawn.h>, and fork() is slow and risky in a
++ * multi-threaded process. Instead the requested file actions are applied
++ * to the *parent's* descriptors, the child is started with
++ * spawnvpe(P_NOWAIT, ...) (which inherits them), and the parent's
++ * descriptors are restored afterwards.
++ *
++ * This is only safe when the caller serialises calls (minicargo already
++ * holds `s_chdir_mutex` around posix_spawn()).
++ */
++#pragma once
++
++#include <process.h>    // spawnvpe, P_NOWAIT
++#include <fcntl.h>
++#include <unistd.h>
++#include <errno.h>
++#include <sys/types.h>
++#include <string>
++#include <vector>
++
++namespace os2_spawn {
++
++enum class ActType { Open, Dup2, Close };
++
++struct Action {
++    ActType     type;
++    int         fd;     // Open/Close: target fd. Dup2: source fd
++    int         newfd;  // Dup2: target fd
++    std::string path;
++    int         oflag;
++    mode_t      mode;
++};
++
++struct FileActions {
++    std::vector<Action> acts;
++};
++
++struct Attr { int dummy; };
++
++static inline int fa_init(FileActions* fa) { fa->acts.clear(); return 0; }
++static inline int fa_destroy(FileActions* fa) { fa->acts.clear(); return 0; }
++static inline int fa_addopen(FileActions* fa, int fd, const char* path, int oflag, mode_t mode) {
++    fa->acts.push_back(Action { ActType::Open, fd, -1, path, oflag, mode });
++    return 0;
++}
++static inline int fa_adddup2(FileActions* fa, int fd, int newfd) {
++    fa->acts.push_back(Action { ActType::Dup2, fd, newfd, std::string(), 0, 0 });
++    return 0;
++}
++static inline int fa_addclose(FileActions* fa, int fd) {
++    fa->acts.push_back(Action { ActType::Close, fd, -1, std::string(), 0, 0 });
++    return 0;
++}
++
++static inline int do_spawn(pid_t* pid, const char* path, const FileActions* fa, const Attr* /*attr*/,
++        char* const argv[], char* const envp[])
++{
++    struct Saved { int fd; int copy; };
++    std::vector<Saved> saved;
++    int err = 0;
++
++    auto save_fd = [&](int fd) {
++        for(const auto& s : saved)
++            if(s.fd == fd)
++                return;
++        int copy = dup(fd);     // -1 if `fd` was not open
++        if(copy >= 0)
++            fcntl(copy, F_SETFD, FD_CLOEXEC);   // never leak the backup into the child
++        saved.push_back(Saved { fd, copy });
++    };
++
++    if(fa)
++    {
++        for(const auto& a : fa->acts)
++        {
++            switch(a.type)
++            {
++            case ActType::Open: {
++                save_fd(a.fd);
++                int nfd = open(a.path.c_str(), a.oflag, a.mode);
++                if(nfd < 0) { err = errno; break; }
++                if(nfd != a.fd) {
++                    if(dup2(nfd, a.fd) < 0) { err = errno; close(nfd); break; }
++                    close(nfd);
++                }
++                fcntl(a.fd, F_SETFD, 0);    // must be inherited
++                break; }
++            case ActType::Dup2:
++                save_fd(a.newfd);
++                if(dup2(a.fd, a.newfd) < 0) { err = errno; break; }
++                fcntl(a.newfd, F_SETFD, 0);
++                break;
++            case ActType::Close:
++                save_fd(a.fd);
++                close(a.fd);
++                break;
++            }
++            if(err)
++                break;
++        }
++    }
++
++    int child = -1;
++    if(!err)
++    {
++        child = spawnvpe(P_NOWAIT, path, (char* const*)argv, (char* const*)envp);
++        if(child < 0)
++            err = errno;
++    }
++
++    // Restore the parent's descriptors (reverse order)
++    for(auto it = saved.rbegin(); it != saved.rend(); ++it)
++    {
++        if(it->copy >= 0) {
++            dup2(it->copy, it->fd);
++            close(it->copy);
++        }
++        else {
++            close(it->fd);
++        }
++    }
++
++    if(err) {
++        errno = err;
++        return err;
++    }
++    if(pid)
++        *pid = child;
++    return 0;
++}
++
++}   // namespace os2_spawn
++
++#define posix_spawn_file_actions_t          ::os2_spawn::FileActions
++#define posix_spawnattr_t                   ::os2_spawn::Attr
++#define posix_spawn_file_actions_init       ::os2_spawn::fa_init
++#define posix_spawn_file_actions_destroy    ::os2_spawn::fa_destroy
++#define posix_spawn_file_actions_addopen    ::os2_spawn::fa_addopen
++#define posix_spawn_file_actions_adddup2    ::os2_spawn::fa_adddup2
++#define posix_spawn_file_actions_addclose   ::os2_spawn::fa_addclose
++#define posix_spawn                         ::os2_spawn::do_spawn

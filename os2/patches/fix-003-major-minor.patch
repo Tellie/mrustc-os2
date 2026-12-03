@@ -1,0 +1,18 @@
+--- a/tools/minicargo/manifest.h
++++ b/tools/minicargo/manifest.h
+@@ -15,7 +15,14 @@
+ #include <path.h>
+ #include "cfg.hpp"
+ 
+-#ifdef __OpenBSD__
++#ifdef __OS2__
++// kLIBC also defines major()/minor() as macros. Pull in the headers that
++// define them first, so they cannot come back after the #undef below.
++# include <sys/types.h>
++# include <unistd.h>
++# include <sys/stat.h>
++#endif
++#if defined(__OpenBSD__) || defined(__OS2__)
+ // major() and minor() are defined as macros in <sys/types.h> on OpenBSD
+ // see: https://man.openbsd.org/major.3
+ # undef major

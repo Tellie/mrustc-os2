@@ -1,0 +1,13 @@
+--- a/tools/minicargo/os.cpp
++++ b/tools/minicargo/os.cpp
+@@ -37,6 +37,10 @@
+ # ifdef __OS2__
+ #  include <stdlib.h>   // _execname, _chdir2
+ #  include "os2_spawn.h"    // posix_spawn() replacement using spawnvpe()
++// kLIBC hides these EMX extensions in <stdlib.h> under -std=c++14
++// (__STRICT_ANSI__), so declare them here.
++extern "C" int _execname(char *dst, size_t size);
++extern "C" int _chdir2(const char *path);
+ # endif
+ #endif
+ #ifdef __APPLE__
