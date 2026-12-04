@@ -1,0 +1,41 @@
+diff --git a/cmake/CheckFmapFeatures.cmake b/cmake/CheckFmapFeatures.cmake
+index 44e007d..88fa30a 100644
+--- a/cmake/CheckFmapFeatures.cmake
++++ b/cmake/CheckFmapFeatures.cmake
+@@ -148,6 +148,10 @@ check_c_source_compiles(
+ # Check for mempool support
+ if(DISABLE_MPOOL)
+     message("****** mempool support disabled (DISABLE_MPOOL enabled)")
++elseif(C_OS2 AND (HAVE_GETPAGESIZE OR HAVE_SYSCONF_SC_PAGESIZE))
++    # OS/2 port: the mempool uses DosAllocMem() instead of mmap()
++    message(STATUS "mempool support enabled (OS/2: DosAllocMem)")
++    set(USE_MPOOL 1)
+ elseif(NOT HAVE_MMAP)
+     message("****** mempool support disabled (mmap() not available or not usable)")
+ elseif(NOT HAVE_GETPAGESIZE AND NOT HAVE_SYSCONF_SC_PAGESIZE)
+diff --git a/libclamav_rust/CMakeLists.txt b/libclamav_rust/CMakeLists.txt
+index 0d6c707..f4a7acd 100644
+--- a/libclamav_rust/CMakeLists.txt
++++ b/libclamav_rust/CMakeLists.txt
+@@ -5,6 +5,21 @@
+ #
+ 
+ # libclamav rust static library
++if(CLAMAV_RUST_PREBUILT)
++    # OS/2 port: prebuilt (mrustc) library, see CLAMAV_RUST_PREBUILT
++    add_library(clamav_rust STATIC IMPORTED GLOBAL)
++    set_target_properties(clamav_rust
++        PROPERTIES
++        IMPORTED_LOCATION "${CLAMAV_RUST_PREBUILT}/libclamav_rust.a"
++        INTERFACE_INCLUDE_DIRECTORIES "${CLAMAV_RUST_PREBUILT}"
++    )
++    if(CLAMAV_RUST_LINK_LIBS)
++        target_link_libraries(clamav_rust INTERFACE ${CLAMAV_RUST_LINK_LIBS})
++    endif()
++    add_library(ClamAV::libclamav_rust ALIAS clamav_rust)
++    return()
++endif()
++
+ add_rust_library(TARGET clamav_rust
+     SOURCE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+     BINARY_DIRECTORY "${CMAKE_BINARY_DIR}"

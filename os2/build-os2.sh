@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v024
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v025
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -43,7 +43,7 @@
 
 set -u
 
-KIT_VERSION=v024
+KIT_VERSION=v025
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -605,6 +605,9 @@ step_clamav_c() {
     fix_stdatomic
 
     apply_patch_in "$CLAMAVSRC" "$_cp"
+    for _fp in "$KIT_DIR"/patches/clamav-$CLAMAV_VERSION-os2-c-fix*.patch; do
+        [ -f "$_fp" ] && apply_patch_in "$CLAMAVSRC" "$_fp"
+    done
 
     _gen="Unix Makefiles"; _mk=make
     if command -v ninja >/dev/null 2>&1; then _gen=Ninja; _mk=ninja; fi
