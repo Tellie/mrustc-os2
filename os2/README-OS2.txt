@@ -165,6 +165,38 @@ Let op:
   waarschuwing (rustc heeft die code al gecontroleerd).
 
 
+ClamAV 1.4.7 - de C-kant (kit v024): stap "clamav-c"
+---------------------------------------------------
+Na "clamav". Nodig (yum): cmake, ninja (of make), en de -devel-pakketten
+van openssl, zlib, bzip2, libxml2, pcre2, json-c, libcurl en ncurses.
+
+   os2\build-os2.cmd clamav-c
+
+Past os2\patches\clamav-1.4.7-os2-c.patch toe en bouwt met CMake in
+clamav-build\ (statisch, geen DLL's) met de kant-en-klare
+libclamav_rust.a (-DCLAMAV_RUST_PREBUILT). Daarna scant clamscan een
+EICAR-bestand en een PNG met een fuzzy-hash-handtekening (die loopt via
+de Rust-code). Installeren: ninja -C clamav-build install.
+Vindt CMake een bibliotheek niet: zet CLAMAV_CMAKE_EXTRA, bv.
+   set CLAMAV_CMAKE_EXTRA=-DJSONC_INCLUDE_DIR=h:/usr/include/json-c
+
+Wat de C-patch doet (gebaseerd op Paul Smedley's port van 0.103.10):
+- CMake: optie CLAMAV_RUST_PREBUILT (geen cargo nodig), C_OS2.
+- mpool: DosAllocMem met OBJ_ANY (hoog geheugen) i.p.v. mmap.
+- fmap: geen "aging"; paden hoofdletterongevoelig; TEMP/TMP;
+  stationsletters als absoluut pad; cli_rmdirs zoals op Windows.
+- common/actions_os2.c: eenvoudige --move/--copy/--remove (kLIBC
+  heeft geen openat/renameat/unlinkat); sluit het bestand eerst.
+- Netwerk: getaddrinfo via <libcx/net.h>; IPv6 alleen als AF_INET6 er is.
+- clamd: lokale sockets als \socket\naam (ook clamdscan/clamdtop),
+  socketpair i.p.v. pipe (select werkt alleen op sockets), fork i.p.v.
+  vfork, grotere threadstack, geen chmod/chown, EFAULT bij send(0).
+- freshclam/clamd: geen gebruikerswissel of chown; freshclam-acties via
+  system(); res_init() maar een keer.
+Getest op Linux (met de door mrustc gebouwde libclamav_rust): bouwt,
+en clamscan vindt EICAR en de PNG; --move/--copy/--remove werken.
+
+
 Wat de patch verandert
 ----------------------
 src/trans/target.cpp         nieuw ingebouwd target i686-pc-os2

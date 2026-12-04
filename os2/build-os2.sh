@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v023
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v024
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -22,6 +22,8 @@
 #      diag       diagnose: tijd/sleep en pthread-returncodes (na "std")
 #      clamav     ClamAV 1.4.7: download + patch, bouw het Rust-deel (libclamav_rust,
 #                 ~100 crates) tot libclamav_rust.a en test het vanuit C (na "std")
+#      clamav-c   ClamAV C-kant met CMake: clamscan, freshclam, clamd, sigtool, ...
+#                 statisch gelinkt met libclamav_rust.a; test met EICAR (na "clamav")
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -34,11 +36,14 @@
 #      CC_OS2          C-compiler voor de door mrustc gegenereerde C (standaard gcc)
 #      QUIET=1         build-uitvoer alleen naar de log, niet naar het scherm
 #      CLAMAV_VERSION  (standaard 1.4.7; er is alleen een patch voor 1.4.7)
+#      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
+#      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
+#      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 # ===========================================================================
 
 set -u
 
-KIT_VERSION=v023
+KIT_VERSION=v024
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -583,8 +588,80 @@ step_clamav() {
     fi
 }
 
+
+# --- ClamAV: de C-kant (libclamav, clamscan, freshclam, clamd, ...) -----------
+# Na "clamav". CMake bouwt ClamAV met de kant-en-klare libclamav_rust.a
+# (CLAMAV_RUST_PREBUILT) in plaats van cargo, statisch (geen DLL's).
+CLAMAV_BUILD=${CLAMAV_BUILD:-$ROOT/clamav-build}
+CLAMAV_PREFIX=${CLAMAV_PREFIX:-$ROOT/clamav-install}
+
+step_clamav_c() {
+    need_root
+    [ -f "$OUTDIR/libclamav_rust.a" ] || die "eerst: clamav (libclamav_rust.a ontbreekt)"
+    [ -f "$CLAMAVSRC/CMakeLists.txt" ] || die "eerst: clamav ($CLAMAVSRC ontbreekt)"
+    command -v cmake >/dev/null 2>&1 || die "cmake niet gevonden (yum install cmake)"
+    _cp=$KIT_DIR/patches/clamav-$CLAMAV_VERSION-os2-c.patch
+    [ -f "$_cp" ] || die "geen C-patch voor ClamAV $CLAMAV_VERSION ($_cp)"
+    fix_stdatomic
+
+    apply_patch_in "$CLAMAVSRC" "$_cp"
+
+    _gen="Unix Makefiles"; _mk=make
+    if command -v ninja >/dev/null 2>&1; then _gen=Ninja; _mk=ninja; fi
+    _abs_out=$(cd "$OUTDIR" && pwd)
+
+    say "CMake configureren ($_gen) in $CLAMAV_BUILD"
+    mkdir -p "$CLAMAV_BUILD"
+    run_logged clamav-c-cmake cmake -S "$CLAMAVSRC" -B "$CLAMAV_BUILD" -G "$_gen" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$CLAMAV_PREFIX" \
+        -DCMAKE_C_FLAGS="-O2 -msse2 -mfpmath=sse" \
+        -DCMAKE_CXX_FLAGS="-O2 -msse2 -mfpmath=sse" \
+        -DCMAKE_EXE_LINKER_FLAGS="$OS2_LDFLAGS -L$_abs_out" \
+        -DCLAMAV_RUST_PREBUILT="$_abs_out" \
+        "-DCLAMAV_RUST_LINK_LIBS=rust_os2;pthread;socket;cx;m" \
+        -DENABLE_SHARED_LIB=OFF -DENABLE_STATIC_LIB=ON \
+        -DENABLE_TESTS=OFF -DENABLE_MILTER=OFF -DENABLE_CLAMONACC=OFF \
+        -DENABLE_SYSTEMD=OFF -DENABLE_MAN_PAGES=OFF -DENABLE_DOXYGEN=OFF \
+        -DENABLE_UNRAR=ON -DBYTECODE_RUNTIME=interpreter \
+        ${CLAMAV_CMAKE_EXTRA:-}
+
+    say "bouwen (ClamAV C/C++, een paar honderd bestanden)"
+    _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
+    run_logged clamav-c-build $_mk -C "$CLAMAV_BUILD" $_j
+    for _p in clamscan/clamscan freshclam/freshclam sigtool/sigtool clamd/clamd clamdscan/clamdscan clamconf/clamconf; do
+        if [ -f "$CLAMAV_BUILD/$_p.exe" ]; then
+            echo "    ok   $_p.exe"
+        else
+            warn "ontbreekt: $_p.exe"
+        fi
+    done
+    [ -f "$CLAMAV_BUILD/clamscan/clamscan.exe" ] || die "clamscan.exe niet gebouwd"
+
+    # test: EICAR (md5-handtekening) en de PNG (fuzzy hash, via de Rust-code)
+    say "test: clamscan op EICAR en een PNG (fuzzy_img via Rust)"
+    _t=$CLAMAV_BUILD/os2-test
+    rm -rf "$_t" && mkdir -p "$_t/db" "$_t/files" || die "kan $_t niet maken"
+    printf 'X5O!P%%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > "$_t/files/eicar.com"
+    cp "$KIT_DIR/test/clamav/test.png" "$_t/files/plaatje.png"
+    cp "$KIT_DIR/test/clamav/test.bmp" "$_t/files/plaatje.bmp"
+    echo "schoon bestand" > "$_t/files/schoon.txt"
+    echo "44d88612fea8a8f36de82e1278abb02f:68:Os2.Test.Eicar" > "$_t/db/os2test.hdb"
+    echo "Os2.Test.FuzzyPng;Engine:150-255,Target:0;0;fuzzy_img#a2251515f24c7e5f" > "$_t/db/os2test.ldb"
+    "$CLAMAV_BUILD/clamscan/clamscan.exe" -d "$_t/db" "$_t/files" 2>&1 | tee "$LOGDIR/clamav-c-test.log" | sed 's/^/    /'
+    if grep -q "eicar.com: Os2.Test.Eicar.UNOFFICIAL FOUND" "$LOGDIR/clamav-c-test.log" &&
+       grep -q "plaatje.png: Os2.Test.FuzzyPng.UNOFFICIAL FOUND" "$LOGDIR/clamav-c-test.log" &&
+       grep -q "plaatje.bmp: OK" "$LOGDIR/clamav-c-test.log" &&
+       grep -q "schoon.txt: OK" "$LOGDIR/clamav-c-test.log"; then
+        say "GELUKT - clamscan (ClamAV $CLAMAV_VERSION) werkt op OS/2"
+        echo "    installeren kan met: $_mk -C $CLAMAV_BUILD install  (naar $CLAMAV_PREFIX)"
+    else
+        die "clamscan-test niet zoals verwacht (zie $LOGDIR/clamav-c-test.log)"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
-[ $# -ge 1 ] || { sed -n '2,38p' "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n '2,44p' "$0"; exit 1; }
 case "$1" in
     check)     step_check ;;
     patch)     step_patch ;;
@@ -597,6 +674,7 @@ case "$1" in
     std)       step_std ;;
     diag)      step_diag ;;
     clamav)    step_clamav ;;
+    clamav-c)  step_clamav_c ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
                    && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;

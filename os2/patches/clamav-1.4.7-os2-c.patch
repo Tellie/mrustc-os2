@@ -1,0 +1,954 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index be0d0c9..61415b0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -58,6 +58,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+     set(C_LINUX 1)
+ elseif(APPLE OR CMAKE_SYSTEM_NAME MATCHES "BSD")
+     set(C_BSD 1)
++elseif(CMAKE_SYSTEM_NAME STREQUAL "OS2")
++    # OS/2 port (ArcaOS, kLIBC)
++    set(C_OS2 1)
+ endif()
+ 
+ # Git optionally used to add commit info into build to differentiate in bug reports.
+@@ -131,7 +134,21 @@ if(MAINTAINER_MODE)
+     # TODO: Gperf required to generate JS-normalization code.
+     # find_package(GPERF REQUIRED)
+ endif()
+-find_package(Rust REQUIRED)
++# OS/2 port: the Rust part can be built elsewhere (with mrustc) and passed in
++# as a ready libclamav_rust.a + clamav_rust.h. No cargo/rustc needed then.
++set(CLAMAV_RUST_PREBUILT "" CACHE PATH "Directory with a prebuilt libclamav_rust.a and clamav_rust.h (skips cargo)")
++set(CLAMAV_RUST_LINK_LIBS "" CACHE STRING "Extra libraries needed by the prebuilt libclamav_rust.a")
++if(CLAMAV_RUST_PREBUILT)
++    message(STATUS "Using prebuilt libclamav_rust from ${CLAMAV_RUST_PREBUILT}")
++    set(cargo_EXECUTABLE "prebuilt")
++    set(cargo_VERSION "${CLAMAV_RUST_PREBUILT}")
++    if(ENABLE_TESTS)
++        message(STATUS "CLAMAV_RUST_PREBUILT: disabling ENABLE_TESTS (the Rust tests need cargo)")
++        set(ENABLE_TESTS OFF)
++    endif()
++else()
++    find_package(Rust REQUIRED)
++endif()
+ 
+ if(ENABLE_FUZZ)
+     # We'd like the fuzz targets to be statically linked
+diff --git a/clamd/clamd.c b/clamd/clamd.c
+index 191d9a6..82cadbd 100644
+--- a/clamd/clamd.c
++++ b/clamd/clamd.c
+@@ -329,7 +329,7 @@ int main(int argc, char **argv)
+         }
+         umask(old_umask);
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: no user accounts */
+         /*If the file has already been created by a different user, it will just be
+          * rewritten by us, but not change the ownership, so do that explicitly.
+          */
+@@ -790,11 +790,13 @@ int main(int argc, char **argv)
+                 sock_mode = 0777 /* & ~umsk*/; /* conservative default: umask was 0 in clamd < 0.96 */
+             }
+ 
++#ifndef __OS2__ /* OS/2: sockets are not files, no permissions to set */
+             if (chmod(optget(opts, "LocalSocket")->strarg, sock_mode & 0666)) {
+                 logg(LOGG_ERROR, "Cannot set socket permission for %s to %3o\n", optget(opts, "LocalSocket")->strarg, sock_mode & 0666);
+                 ret = 1;
+                 break;
+             }
++#endif
+ 
+             nlsockets++;
+         }
+diff --git a/clamd/clamd_others.c b/clamd/clamd_others.c
+index 2146ece..40b2992 100644
+--- a/clamd/clamd_others.c
++++ b/clamd/clamd_others.c
+@@ -172,7 +172,11 @@ void virusaction(const char *filename, const char *virname,
+ 
+     pthread_mutex_lock(&virusaction_lock);
+     /* We can only call async-signal-safe functions after fork(). */
++#ifdef __OS2__
++    pid = fork(); /* OS/2 (kLIBC): no vfork() */
++#else
+     pid = vfork();
++#endif
+     if (pid == 0) { /* child */
+         _exit(execle("/bin/sh", "sh", "-c", buffer_cmd, NULL, env));
+     } else if (pid > 0) { /* parent */
+diff --git a/clamd/localserver.c b/clamd/localserver.c
+index 28ded0d..32d05c4 100644
+--- a/clamd/localserver.c
++++ b/clamd/localserver.c
+@@ -98,8 +98,12 @@ int localserver(const struct optstruct *opts)
+     server.sun_family = AF_UNIX;
+     strncpy(server.sun_path, optget(opts, "LocalSocket")->strarg, sizeof(server.sun_path));
+     server.sun_path[sizeof(server.sun_path) - 1] = '\0';
++#ifdef __OS2__
++    os2_local_socket_name(server.sun_path, sizeof(server.sun_path));
++#endif
+ 
+     pos = NULL;
++#ifndef __OS2__ /* OS/2: sockets are not in the file system, no directory needed */
+     if ((pos = strstr(server.sun_path, "/")) && (pos = strstr(((char *)pos + 1), "/"))) {
+         cnt     = 0;
+         sockdir = NULL;
+@@ -145,6 +149,7 @@ int localserver(const struct optstruct *opts)
+         }
+         free(sockdir);
+     }
++#endif
+ 
+     if ((sockfd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) {
+         estr = strerror(errno);
+diff --git a/clamd/scanner.c b/clamd/scanner.c
+index 59fa2bc..55e71b0 100644
+--- a/clamd/scanner.c
++++ b/clamd/scanner.c
+@@ -148,7 +148,12 @@ cl_error_t scan_callback(STATBUF *sb, char *filename, const char *msg, enum cli_
+ 
+     /* detect disconnected socket,
+      * this should NOT detect half-shutdown sockets (SHUT_WR) */
+-    if (send(scandata->conn->sd, &ret, 0, 0) == -1 && errno != EINTR) {
++    if (send(scandata->conn->sd, &ret, 0, 0) == -1 && errno != EINTR
++#ifdef __OS2__
++        /* OS/2 (kLIBC): a zero-length send() can fail with EFAULT */
++        && errno != EFAULT
++#endif
++    ) {
+         logg(LOGG_DEBUG_NV, "Client disconnected while command was active!\n");
+         thrmgr_group_terminate(scandata->conn->group);
+         if (reason == visit_file)
+diff --git a/clamd/server-th.c b/clamd/server-th.c
+index 13a9846..a1873a0 100644
+--- a/clamd/server-th.c
++++ b/clamd/server-th.c
+@@ -1534,9 +1534,15 @@ int recvloop(int *socketds, unsigned nsockets, struct cl_engine *engine, unsigne
+ #ifdef _WIN32
+     event_wake_accept = CreateEvent(NULL, TRUE, FALSE, NULL);
+     event_wake_recv   = CreateEvent(NULL, TRUE, FALSE, NULL);
++#else
++#ifdef __OS2__
++    /* OS/2 (kLIBC): select()/poll() only work on sockets, not on pipes */
++    if (socketpair(AF_UNIX, SOCK_STREAM, 0, acceptdata.syncpipe_wake_recv) == -1 ||
++        (socketpair(AF_UNIX, SOCK_STREAM, 0, acceptdata.syncpipe_wake_accept) == -1)) {
+ #else
+     if (pipe(acceptdata.syncpipe_wake_recv) == -1 ||
+         (pipe(acceptdata.syncpipe_wake_accept) == -1)) {
++#endif
+ 
+         logg(LOGG_ERROR, "pipe failed\n");
+         exit(-1);
+diff --git a/clamd/tcpserver.c b/clamd/tcpserver.c
+index f7784ba..2c3f71a 100644
+--- a/clamd/tcpserver.c
++++ b/clamd/tcpserver.c
+@@ -34,6 +34,10 @@
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ #include <errno.h>
+ 
+diff --git a/clamd/thrmgr.c b/clamd/thrmgr.c
+index 9c26828..c9db987 100644
+--- a/clamd/thrmgr.c
++++ b/clamd/thrmgr.c
+@@ -49,7 +49,7 @@
+ #endif
+ 
+ /* BSD and HP-UX need a bigger stacksize than the system default */
+-#if defined(C_BSD) || defined(C_HPUX) || defined(C_AIX) || (defined(C_LINUX) && !defined(__GLIBC__))
++#if defined(C_BSD) || defined(C_HPUX) || defined(C_AIX) || (defined(C_LINUX) && !defined(__GLIBC__)) || defined(C_OS2)
+ #define C_BIGSTACK 1
+ #endif
+ 
+diff --git a/clamdscan/client.c b/clamdscan/client.c
+index c516eac..2d676af 100644
+--- a/clamdscan/client.c
++++ b/clamdscan/client.c
+@@ -43,6 +43,10 @@
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #include <utime.h>
+ #endif
+ #include <errno.h>
+@@ -93,6 +97,9 @@ static int isremote(const struct optstruct *opts)
+         nixsock.sun_family = AF_UNIX;
+         strncpy(nixsock.sun_path, opt->strarg, sizeof(nixsock.sun_path));
+         nixsock.sun_path[sizeof(nixsock.sun_path) - 1] = '\0';
++#ifdef __OS2__
++        os2_local_socket_name(nixsock.sun_path, sizeof(nixsock.sun_path));
++#endif
+         return 0;
+     }
+ #endif
+@@ -128,9 +135,11 @@ static int isremote(const struct optstruct *opts)
+                 case AF_INET:
+                     ((struct sockaddr_in *)(p->ai_addr))->sin_port = htons(INADDR_ANY);
+                     break;
++#ifdef AF_INET6 /* OS/2 (kLIBC): no IPv6 */
+                 case AF_INET6:
+                     ((struct sockaddr_in6 *)(p->ai_addr))->sin6_port = htons(INADDR_ANY);
+                     break;
++#endif
+                 default:
+                     break;
+             }
+diff --git a/clamdscan/proto.c b/clamdscan/proto.c
+index 0eba9a8..83fea8f 100644
+--- a/clamdscan/proto.c
++++ b/clamdscan/proto.c
+@@ -52,6 +52,10 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ 
+ // libclamav
+diff --git a/clamdtop/clamdtop.c b/clamdtop/clamdtop.c
+index b4dca64..4b13d77 100644
+--- a/clamdtop/clamdtop.c
++++ b/clamdtop/clamdtop.c
+@@ -51,6 +51,10 @@
+ #define herror perror
+ #else
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #include <arpa/inet.h>
+ #include <netinet/in.h>
+ #include <sys/socket.h>
+@@ -672,7 +676,12 @@ static int make_connection_real(const char *soname, conn_t *conn)
+     conn->tcp = 0;
+ 
+ #ifndef _WIN32
++#ifdef __OS2__
++    /* OS/2: local sockets are not files, so access() can't find them */
++    if (cli_is_abspath(soname)) {
++#else
+     if (cli_is_abspath(soname) || (access(soname, F_OK) == 0)) {
++#endif
+         struct sockaddr_un addr;
+ 
+         s = socket(AF_UNIX, SOCK_STREAM, 0);
+@@ -686,6 +695,9 @@ static int make_connection_real(const char *soname, conn_t *conn)
+         addr.sun_family = AF_UNIX;
+         strncpy(addr.sun_path, soname, sizeof(addr.sun_path));
+         addr.sun_path[sizeof(addr.sun_path) - 1] = 0x0;
++#ifdef __OS2__
++        os2_local_socket_name(addr.sun_path, sizeof(addr.sun_path));
++#endif
+ 
+         print_con_info(conn, "Connecting to: %s\n", soname);
+         if (connect(s, (struct sockaddr *)&addr, sizeof(addr))) {
+diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
+index 0fc1783..7b2d1af 100644
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -15,7 +15,6 @@ add_library( common STATIC )
+ target_sources( common
+     PRIVATE
+         cert_util.c
+-        actions.c
+         clamdcom.c
+         getopt.c
+         hostid.c
+@@ -37,6 +36,13 @@ target_sources( common
+         output.h
+         tar.h )
+ 
++if(C_OS2)
++    # OS/2 port: kLIBC has no openat()/renameat()/unlinkat()
++    target_sources( common PRIVATE actions_os2.c )
++else()
++    target_sources( common PRIVATE actions.c )
++endif()
++
+ target_include_directories( common
+     PRIVATE ${CMAKE_BINARY_DIR}
+     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR} )
+diff --git a/common/actions_os2.c b/common/actions_os2.c
+new file mode 100644
+index 0000000..ceddcac
+--- /dev/null
++++ b/common/actions_os2.c
+@@ -0,0 +1,298 @@
++/*
++ *  OS/2 port: simple implementation of the clamscan/clamdscan file actions
++ *  (--remove, --move, --copy).
++ *
++ *  The generic common/actions.c (ClamAV 1.4.7) is built on openat(),
++ *  renameat(), unlinkat(), fstatat() and friends to be safe against symlink
++ *  races. kLIBC on OS/2 does not provide those, and OS/2 file systems have no
++ *  symlinks to race with, so this version uses plain paths.
++ *
++ *  Note: OS/2 does not allow deleting or renaming a file that is still open,
++ *  so the scan handle is closed before the action runs.
++ *
++ *  This program is free software; you can redistribute it and/or modify
++ *  it under the terms of the GNU General Public License version 2 as
++ *  published by the Free Software Foundation.
++ */
++
++#if HAVE_CONFIG_H
++#include "clamav-config.h"
++#endif
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <sys/types.h>
++#include <sys/stat.h>
++
++#include "clamav.h"
++#include "optparser.h"
++#include "output.h"
++#include "misc.h"
++#include "actions.h"
++
++#ifndef O_BINARY
++#define O_BINARY 0
++#endif
++
++void (*action)(const action_source_t *) = NULL;
++unsigned int notremoved = 0, notmoved = 0;
++
++static char *actarget = NULL;
++
++void action_source_init(action_source_t *source)
++{
++    if (NULL == source) {
++        return;
++    }
++    memset(source, 0, sizeof(*source));
++    source->scan_fd = -1;
++}
++
++void action_source_close(action_source_t *source)
++{
++    if (NULL == source) {
++        return;
++    }
++    if (-1 != source->scan_fd) {
++        close(source->scan_fd);
++    }
++    free(source->display_path);
++    free(source->action_path);
++    action_source_init(source);
++}
++
++static cl_error_t source_fill(action_source_t *source, const char *display_path, const char *path, int fd)
++{
++    source->display_path = strdup(display_path);
++    source->action_path  = strdup(path);
++    if ((NULL == source->display_path) || (NULL == source->action_path)) {
++        return CL_EMEM;
++    }
++    if (0 == fstat(fd, &source->statbuf)) {
++        source->has_stat = true;
++    }
++    source->scan_fd = fd;
++    return CL_SUCCESS;
++}
++
++static cl_error_t source_open(const char *display_path, const char *open_path, action_source_t *source)
++{
++    int fd;
++    cl_error_t status;
++
++    if ((NULL == display_path) || (NULL == open_path) || (NULL == source)) {
++        return CL_EARG;
++    }
++    action_source_init(source);
++
++    fd = open(open_path, O_RDONLY | O_BINARY);
++    if (fd < 0) {
++        return CL_EOPEN;
++    }
++    status = source_fill(source, display_path, open_path, fd);
++    if (CL_SUCCESS != status) {
++        close(fd);
++        source->scan_fd = -1;
++        action_source_close(source);
++    }
++    return status;
++}
++
++cl_error_t action_source_open_path(const char *display_path, const char *open_path, action_source_t *source)
++{
++    return source_open(display_path, open_path, source);
++}
++
++cl_error_t action_source_open(const char *display_path, action_source_t *source)
++{
++    return source_open(display_path, display_path, source);
++}
++
++cl_error_t action_source_from_fd(const char *display_path, int fd, action_source_t *source)
++{
++    int dup_fd;
++    cl_error_t status;
++
++    if ((NULL == display_path) || (fd < 0) || (NULL == source)) {
++        return CL_EARG;
++    }
++    action_source_init(source);
++
++    dup_fd = dup(fd);
++    if (dup_fd < 0) {
++        return CL_EOPEN;
++    }
++    status = source_fill(source, display_path, display_path, dup_fd);
++    if (CL_SUCCESS != status) {
++        close(dup_fd);
++        source->scan_fd = -1;
++        action_source_close(source);
++    }
++    return status;
++}
++
++/* OS/2 cannot delete or rename an open file: close the scan handle first. */
++static void release_scan_fd(const action_source_t *source)
++{
++    action_source_t *s = (action_source_t *)source;
++    if (-1 != s->scan_fd) {
++        close(s->scan_fd);
++        s->scan_fd = -1;
++    }
++}
++
++static const char *base_name(const char *path)
++{
++    const char *b = path, *p;
++    for (p = path; *p; p++) {
++        if (*p == '/' || *p == '\\' || *p == ':') {
++            b = p + 1;
++        }
++    }
++    return b;
++}
++
++/* actarget/<name>, or actarget/<name>.NNN if that already exists */
++static char *make_dest(const char *path)
++{
++    const char *name = base_name(path);
++    size_t len       = strlen(actarget) + strlen(name) + 8;
++    char *dest       = malloc(len);
++    unsigned int i;
++    struct stat sb;
++
++    if (NULL == dest) {
++        return NULL;
++    }
++    snprintf(dest, len, "%s/%s", actarget, name);
++    for (i = 1; (0 == stat(dest, &sb)) && (i < 1000); i++) {
++        snprintf(dest, len, "%s/%s.%03u", actarget, name, i);
++    }
++    if (0 == stat(dest, &sb)) {
++        free(dest);
++        return NULL;
++    }
++    return dest;
++}
++
++static int file_copy(const char *src, const char *dst)
++{
++    char buf[65536];
++    int in, out, ret = -1;
++    ssize_t n;
++
++    if ((in = open(src, O_RDONLY | O_BINARY)) < 0) {
++        return -1;
++    }
++    if ((out = open(dst, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600)) < 0) {
++        close(in);
++        return -1;
++    }
++    for (;;) {
++        n = read(in, buf, sizeof(buf));
++        if (n == 0) {
++            ret = 0;
++            break;
++        }
++        if (n < 0 || write(out, buf, n) != n) {
++            break;
++        }
++    }
++    close(in);
++    if (close(out) != 0) {
++        ret = -1;
++    }
++    if (ret != 0) {
++        unlink(dst);
++    }
++    return ret;
++}
++
++static void action_remove(const action_source_t *source)
++{
++    release_scan_fd(source);
++    if (0 != unlink(source->action_path)) {
++        /* read-only files must be made writable first */
++        chmod(source->action_path, S_IREAD | S_IWRITE);
++        if (0 != unlink(source->action_path)) {
++            logg(LOGG_INFO, "%s: Can't remove file: %s\n", source->display_path, strerror(errno));
++            notremoved++;
++            return;
++        }
++    }
++    logg(LOGG_INFO, "%s: Removed.\n", source->display_path);
++}
++
++static void action_move(const action_source_t *source)
++{
++    char *dest = make_dest(source->action_path);
++
++    if (NULL == dest) {
++        logg(LOGG_INFO, "%s: Can't move file (no free name in %s)\n", source->display_path, actarget);
++        notmoved++;
++        return;
++    }
++    release_scan_fd(source);
++    if (0 != rename(source->action_path, dest)) {
++        /* other drive: copy and delete */
++        if ((0 != file_copy(source->action_path, dest)) || (0 != unlink(source->action_path))) {
++            logg(LOGG_INFO, "%s: Can't move file to %s: %s\n", source->display_path, dest, strerror(errno));
++            notmoved++;
++            free(dest);
++            return;
++        }
++    }
++    logg(LOGG_INFO, "%s: moved to '%s'\n", source->display_path, dest);
++    free(dest);
++}
++
++static void action_copy(const action_source_t *source)
++{
++    char *dest = make_dest(source->action_path);
++
++    if ((NULL == dest) || (0 != file_copy(source->action_path, dest))) {
++        logg(LOGG_INFO, "%s: Can't copy file to %s\n", source->display_path, dest ? dest : actarget);
++        notmoved++;
++        free(dest);
++        return;
++    }
++    logg(LOGG_INFO, "%s: copied to '%s'\n", source->display_path, dest);
++    free(dest);
++}
++
++int actsetup(const struct optstruct *opts)
++{
++    int move = optget(opts, "move")->enabled;
++    struct stat sb;
++
++    free(actarget);
++    actarget = NULL;
++
++    if (move || optget(opts, "copy")->enabled) {
++        size_t len;
++        actarget = strdup(optget(opts, move ? "move" : "copy")->strarg);
++        if (NULL == actarget) {
++            return 1;
++        }
++        len = strlen(actarget);
++        while (len > 1 && (actarget[len - 1] == '/' || actarget[len - 1] == '\\') && actarget[len - 2] != ':') {
++            actarget[--len] = '\0';
++        }
++        if ((0 != stat(actarget, &sb)) || !S_ISDIR(sb.st_mode)) {
++            logg(LOGG_INFO, "'%s' doesn't exist or is not a directory\n", actarget);
++            return 1;
++        }
++        action = move ? action_move : action_copy;
++        notmoved = 0;
++    } else if (optget(opts, "remove")->enabled) {
++        action = action_remove;
++        notremoved = 0;
++    } else {
++        action = NULL;
++    }
++    return 0;
++}
+diff --git a/common/clamdcom.c b/common/clamdcom.c
+index 6379f16..7370fcf 100644
+--- a/common/clamdcom.c
++++ b/common/clamdcom.c
+@@ -40,6 +40,10 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ 
+ #include "clamav.h"
+diff --git a/common/misc.c b/common/misc.c
+index fa61929..4e1662f 100644
+--- a/common/misc.c
++++ b/common/misc.c
+@@ -377,6 +377,13 @@ int drop_privileges(const char *const user_name, const char *const log_file)
+ {
+     int ret = 1;
+ 
++#ifdef __OS2__
++    /* OS/2 port: no user accounts, nothing to drop */
++    (void)user_name;
++    (void)log_file;
++    return 0;
++#endif
++
+     /*This function is called in a bunch of places, and rather than change the error checking
+      * in every function, we are just going to return success if there is no work to do.
+      */
+@@ -440,8 +447,8 @@ int match_regex(const char *filename, const char *pattern)
+     regex_t reg;
+     int match, flags = REG_EXTENDED | REG_NOSUB;
+     char fname[513];
+-#ifdef _WIN32
+-    flags |= REG_ICASE; /* case insensitive on Windows */
++#if defined(_WIN32) || defined(__OS2__)
++    flags |= REG_ICASE; /* case insensitive on Windows and OS/2 */
+ #endif
+     if (cli_regcomp(&reg, pattern, flags) != 0)
+         return 2;
+@@ -459,9 +466,44 @@ int match_regex(const char *filename, const char *pattern)
+     return match;
+ }
+ 
++#ifdef __OS2__
++void os2_local_socket_name(char *sun_path, size_t size)
++{
++    char tmp[256];
++    const char *p = sun_path;
++    size_t n;
++
++    if ((NULL == sun_path) || (size < 10)) {
++        return;
++    }
++    if (!strncasecmp(p, "\\socket\\", 8) || !strncasecmp(p, "/socket/", 8)) {
++        p += 8;
++    } else {
++        if (p[0] && p[1] == ':') {
++            p += 2; /* drive letter */
++        }
++        while (*p == '/' || *p == '\\') {
++            p++;
++        }
++    }
++    snprintf(tmp, sizeof(tmp), "\\socket\\%s", p);
++    for (n = 0; tmp[n]; n++) {
++        if (tmp[n] == '/') {
++            tmp[n] = '\\';
++        }
++    }
++    strncpy(sun_path, tmp, size);
++    sun_path[size - 1] = '\0';
++}
++#endif
++
+ int cli_is_abspath(const char *path)
+ {
+-#ifdef _WIN32
++#if defined(__OS2__)
++    /* OS/2: "/x", "\\x" or a drive letter "C:" */
++    return *path == '/' || *path == '\\' ||
++           (path[0] && path[1] == ':' && ((*path >= 'a' && *path <= 'z') || (*path >= 'A' && *path <= 'Z')));
++#elif defined(_WIN32)
+     int len = strlen(path);
+     return (len > 2 && path[0] == '\\' && path[1] == '\\') || (len >= 2 && ((*path >= 'a' && *path <= 'z') || (*path >= 'A' && *path <= 'Z')) && path[1] == ':');
+ #else
+diff --git a/common/misc.h b/common/misc.h
+index 9955166..8f27a8a 100644
+--- a/common/misc.h
++++ b/common/misc.h
+@@ -104,6 +104,16 @@ int drop_privileges(const char *const user, const char *const log_file);
+ const char *get_version(void);
+ int match_regex(const char *filename, const char *pattern);
+ int cli_is_abspath(const char *path);
++
++#ifdef __OS2__
++/*
++ * OS/2 port: AF_UNIX socket names live in the \socket\ namespace, not in the
++ * file system. Turn a LocalSocket path like "/tmp/clamd.sock" or
++ * "C:\var\run\clamd.sock" into "\socket\tmp\clamd.sock" (in place).
++ * clamd and its clients use the same conversion, so they agree on the name.
++ */
++void os2_local_socket_name(char *sun_path, size_t size);
++#endif
+ unsigned int countlines(const char *filename);
+ 
+ /* Checks if a virus database file or directory is older than 'days'. */
+diff --git a/freshclam/execute.c b/freshclam/execute.c
+index c343e93..f7ad1a4 100644
+--- a/freshclam/execute.c
++++ b/freshclam/execute.c
+@@ -52,7 +52,7 @@ void execute(const char *type, const char *text, int bDaemonized)
+         return;
+     }
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
+     if (system(text) == -1) {
+         logg(LOGG_WARNING, "%s: couldn't execute \"%s\".\n", type, text);
+         return;
+diff --git a/freshclam/freshclam.c b/freshclam/freshclam.c
+index 8953024..0247afd 100644
+--- a/freshclam/freshclam.c
++++ b/freshclam/freshclam.c
+@@ -768,7 +768,7 @@ static fc_error_t initialize(struct optstruct *opts)
+     fcConfig.databaseDirectory = optget(opts, "DatabaseDirectory")->strarg;
+ 
+     if (LSTAT(fcConfig.databaseDirectory, &statbuf) == -1) {
+-#ifdef HAVE_PWD_H
++#if defined(HAVE_PWD_H) && !defined(__OS2__)
+         struct passwd *user;
+ #endif
+ 
+@@ -781,7 +781,7 @@ static fc_error_t initialize(struct optstruct *opts)
+             goto done;
+         }
+ 
+-#ifdef HAVE_PWD_H
++#if defined(HAVE_PWD_H) && !defined(__OS2__) /* OS/2: no user accounts */
+         if (!geteuid()) {
+             /* Running as root user, will assign ownership of database directory to DatabaseOwner */
+             errno = 0;
+@@ -2011,6 +2011,7 @@ int main(int argc, char **argv)
+          * if run in daemon-mode, so we should give ownership to the
+          * DatabaseOwner if we're supposed to drop privileges..
+          */
++#ifndef __OS2__ /* OS/2: no user accounts */
+         if ((0 == geteuid()) && (NULL != optget(opts, "DatabaseOwner")->strarg)) {
+             struct passwd *user = NULL;
+             STATBUF sb;
+@@ -2035,6 +2036,7 @@ int main(int argc, char **argv)
+                 }
+             }
+         }
++#endif
+ 
+         /*
+          * freshclam shouldn't work with root privileges.
+diff --git a/freshclam/notify.c b/freshclam/notify.c
+index c1ac6c5..896bf64 100644
+--- a/freshclam/notify.c
++++ b/freshclam/notify.c
+@@ -32,6 +32,10 @@
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ #include <string.h>
+ #include <errno.h>
+diff --git a/libclamav/fmap.c b/libclamav/fmap.c
+index c380d8b..a59f069 100644
+--- a/libclamav/fmap.c
++++ b/libclamav/fmap.c
+@@ -387,7 +387,8 @@ extern cl_fmap_t *cl_fmap_open_handle(void *handle, size_t offset, size_t len,
+         goto done;
+     }
+ 
+-#ifndef ANONYMOUS_MAP
++#if !defined(ANONYMOUS_MAP) || defined(__OS2__)
++    /* OS/2 port: no page aging (needs madvise/partial munmap) */
+     use_aging = 0;
+ #endif
+ #ifdef ANONYMOUS_MAP
+diff --git a/libclamav/mpool.c b/libclamav/mpool.c
+index 4c24576..3c29525 100644
+--- a/libclamav/mpool.c
++++ b/libclamav/mpool.c
+@@ -41,6 +41,21 @@
+ #endif
+ #include <stddef.h>
+ 
++#ifdef __OS2__
++/* OS/2 port: use DosAllocMem so the pools can live in high memory (OBJ_ANY) */
++#define INCL_DOSMEMMGR
++#define INCL_DOSERRORS
++#include <os2.h>
++static void *os2_mpool_alloc(size_t sz)
++{
++    PVOID p = NULL;
++    if (DosAllocMem(&p, sz, PAG_READ | PAG_WRITE | PAG_COMMIT | OBJ_ANY) != NO_ERROR &&
++        DosAllocMem(&p, sz, PAG_READ | PAG_WRITE | PAG_COMMIT) != NO_ERROR)
++        return NULL;
++    return p;
++}
++#endif
++
+ #include "clamav.h"
+ #include "others.h"
+ #include "str.h"
+@@ -470,7 +485,9 @@ struct MP *mpool_create()
+         cli_errmsg("fragsz[0] too small!\n");
+         return NULL;
+     }
+-#ifndef _WIN32
++#if defined(__OS2__)
++    if (!(mpool_p = (struct MP *)os2_mpool_alloc(sz)))
++#elif !defined(_WIN32)
+     if ((mpool_p = (struct MP *)mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | ANONYMOUS_MAP, -1, 0)) == MAP_FAILED)
+ #else
+     if (!(mpool_p = (struct MP *)VirtualAlloc(NULL, sz, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)))
+@@ -496,7 +513,9 @@ void mpool_destroy(struct MP *mp)
+ #ifdef CL_DEBUG
+         memset(mpm, FREEPOISON, mpmsize);
+ #endif
+-#ifndef _WIN32
++#if defined(__OS2__)
++        DosFreeMem((PVOID)mpm);
++#elif !defined(_WIN32)
+         munmap((void *)mpm, mpmsize);
+ #else
+         VirtualFree(mpm, 0, MEM_RELEASE);
+@@ -506,7 +525,9 @@ void mpool_destroy(struct MP *mp)
+ #ifdef CL_DEBUG
+     memset(mp, FREEPOISON, mpmsize + sizeof(*mp));
+ #endif
+-#ifndef _WIN32
++#if defined(__OS2__)
++    DosFreeMem((PVOID)mp);
++#elif !defined(_WIN32)
+     munmap((void *)mp, mpmsize + sizeof(*mp));
+ #else
+     VirtualFree(mp, 0, MEM_RELEASE);
+@@ -529,7 +550,9 @@ void mpool_flush(struct MP *mp)
+ #ifdef CL_DEBUG
+             memset((char *)mpm + mused, FREEPOISON, mpm->size - mused);
+ #endif
+-#ifndef _WIN32
++#if defined(__OS2__)
++            /* OS/2: keep the tail committed (DosFreeMem frees whole objects only) */
++#elif !defined(_WIN32)
+             munmap((char *)mpm + mused, mpm->size - mused);
+ #else
+             VirtualFree((char *)mpm + mused, mpm->size - mused, MEM_DECOMMIT);
+@@ -544,7 +567,9 @@ void mpool_flush(struct MP *mp)
+ #ifdef CL_DEBUG
+         memset((char *)mp + mused, FREEPOISON, mp->u.mpm.size + sizeof(*mp) - mused);
+ #endif
+-#ifndef _WIN32
++#if defined(__OS2__)
++        /* OS/2: keep the tail committed (DosFreeMem frees whole objects only) */
++#elif !defined(_WIN32)
+         munmap((char *)mp + mused, mp->u.mpm.size + sizeof(*mp) - mused);
+ #else
+         VirtualFree((char *)mp + mused, mp->u.mpm.size + sizeof(*mp) - mused, MEM_DECOMMIT);
+@@ -668,7 +693,9 @@ void *mpool_malloc(struct MP *mp, size_t size)
+     else
+         i = align_to_pagesize(mp, MIN_FRAGSIZE);
+ 
+-#ifndef _WIN32
++#if defined(__OS2__)
++    if (!(mpm = (struct MPMAP *)os2_mpool_alloc(i))) {
++#elif !defined(_WIN32)
+     if ((mpm = (struct MPMAP *)mmap(NULL, i, PROT_READ | PROT_WRITE, MAP_PRIVATE | ANONYMOUS_MAP, -1, 0)) == MAP_FAILED) {
+ #else
+     if (!(mpm = (struct MPMAP *)VirtualAlloc(NULL, i, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
+diff --git a/libclamav/others.c b/libclamav/others.c
+index e4b19a0..a202d55 100644
+--- a/libclamav/others.c
++++ b/libclamav/others.c
+@@ -1649,9 +1649,10 @@ size_t cli_recursion_stack_get_size(cli_ctx *ctx, int index)
+     return ctx->recursion_stack[index_ignoring_normalized_layers].size;
+ }
+ 
+-#ifdef C_WINDOWS
++#if defined(C_WINDOWS) || defined(__OS2__)
+ /*
+  * Windows doesn't allow you to delete a directory while it is still open
++ * (same on OS/2)
+  */
+ int cli_rmdirs(const char *dirname)
+ {
+diff --git a/libclamav/others_common.c b/libclamav/others_common.c
+index 96728dc..802ade6 100644
+--- a/libclamav/others_common.c
++++ b/libclamav/others_common.c
+@@ -208,7 +208,7 @@ int cli_matchregex(const char *str, const char *regex)
+ {
+     regex_t reg;
+     int match, flags = REG_EXTENDED | REG_NOSUB;
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
+     flags |= REG_ICASE;
+ #endif
+     if (cli_regcomp(&reg, regex, flags) == 0) {
+@@ -561,7 +561,7 @@ const char *cli_gettmpdir(void)
+     const char *tmpdir;
+     unsigned int i;
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
+     char *envs[] = {"TEMP", "TMP", NULL};
+ #else
+     char *envs[] = {"TMPDIR", NULL};
+diff --git a/libclamav/www.c b/libclamav/www.c
+index 55cbac4..5a60ca4 100644
+--- a/libclamav/www.c
++++ b/libclamav/www.c
+@@ -46,6 +46,10 @@
+ #endif
+ #include <netinet/in.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ 
+ #include "platform.h"
+diff --git a/libfreshclam/dns.c b/libfreshclam/dns.c
+index ee5ad74..0dea82b 100644
+--- a/libfreshclam/dns.c
++++ b/libfreshclam/dns.c
+@@ -52,10 +52,22 @@ dnsquery(const char *domain, int qtype, unsigned int *ttl)
+ 
+     if (ttl)
+         *ttl = 0;
++#ifdef __OS2__
++    /* OS/2 (kLIBC): call res_init() only once per process */
++    static int res_init_done = 0;
++    if (!res_init_done) {
++        if (res_init() < 0) {
++            logg(LOGG_WARNING, "res_init failed\n");
++            return NULL;
++        }
++        res_init_done = 1;
++    }
++#else
+     if (res_init() < 0) {
+         logg(LOGG_WARNING, "res_init failed\n");
+         return NULL;
+     }
++#endif
+ 
+     logg(LOGG_DEBUG, "Querying %s\n", domain);
+ 
