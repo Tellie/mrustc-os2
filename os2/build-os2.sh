@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v029
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v030
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -43,7 +43,7 @@
 
 set -u
 
-KIT_VERSION=v029
+KIT_VERSION=v030
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -601,14 +601,35 @@ dep_header_prefix() {
         sed -n "s|^# *[0-9]* \"\(.*\)/include/$1\".*|\1|p" | head -n 1
 }
 
-# Eerste bestaande bibliotheek uit de lijst in map $1
-dep_find_lib() {
-    _dl_dir=$1; shift
-    for _dl_n in "$@"; do
-        if [ -f "$_dl_dir/$_dl_n" ]; then
-            echo "$_dl_dir/$_dl_n"
-            return 0
+# Probeer bron $1 (die header $2 gebruikt) te linken met elke kandidaat:
+# eerst in <prefix van de header>/lib, dan in /@unixroot/usr/lib; "-lxxx" en
+# BUILTIN (geen extra bibliotheek) worden letterlijk geprobeerd.
+# Geeft de eerste kandidaat die linkt.
+dep_try_link() {
+    _dt_src=$1; _dt_hdr=$2; shift 2
+    _dt_pre=$(dep_header_prefix "$_dt_hdr")
+    _dt_log=${_dt_src%.c}.log
+    : > "$_dt_log"
+    for _dt_c in "$@"; do
+        case $_dt_c in
+            BUILTIN) _dt_try="" ;;
+            -l*)     _dt_try=$_dt_c ;;
+            *)       _dt_try="" ;;
+        esac
+        if [ "$_dt_c" = BUILTIN ] || [ -n "$_dt_try" ]; then
+            echo "== $_dt_c" >> "$_dt_log"
+            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" $_dt_try >> "$_dt_log" 2>&1; then
+                echo "$_dt_c"; return 0
+            fi
+            continue
         fi
+        for _dt_d in "$_dt_pre/lib" /@unixroot/usr/lib; do
+            [ -f "$_dt_d/$_dt_c" ] || continue
+            echo "== $_dt_d/$_dt_c" >> "$_dt_log"
+            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_d/$_dt_c" >> "$_dt_log" 2>&1; then
+                echo "$_dt_d/$_dt_c"; return 0
+            fi
+        done
     done
     return 0
 }
@@ -631,25 +652,37 @@ step_clamav_c() {
     if command -v ninja >/dev/null 2>&1; then _gen=Ninja; _mk=ninja; fi
     _abs_out=$(cd "$OUTDIR" && pwd)
 
-    # Header en bibliotheek moeten uit dezelfde installatie komen (bv. een
-    # eigen build in h:/extras naast de RPM's in /@unixroot/usr): kijk welke
-    # header gcc gebruikt en neem de bibliotheek uit dezelfde map.
+    # Header en bibliotheek moeten bij elkaar passen (bv. een eigen build in
+    # h:/extras naast de RPM's in /@unixroot/usr). Probeer per kandidaat echt
+    # een klein programma te linken en neem de eerste die werkt.
     _deps=""
-    _hdr=$(dep_header_prefix bzlib.h)
-    if [ -n "$_hdr" ]; then
-        _lib=$(dep_find_lib "$_hdr/lib" libbz2_dll.a bz2_dll.a libbz2.a bz2.lib bz2.a)
-        if [ -n "$_lib" ]; then
-            echo "    bzip2: $_hdr/include/bzlib.h + $_lib"
-            _deps="$_deps -DBZIP2_INCLUDE_DIR=$_hdr/include -DBZIP2_LIBRARY_RELEASE=$_lib"
-        fi
+    _t=$CLAMAV_BUILD/os2-deptest
+    mkdir -p "$_t"
+    say "bibliotheken voor bzip2 en iconv zoeken (testlink)"
+    printf '#include <bzlib.h>\nint main(void){bz_stream s; s.bzalloc=0; s.bzfree=0; s.opaque=0;\nreturn BZ2_bzDecompressInit(&s,0,0) + BZ2_bzDecompress(&s) + BZ2_bzDecompressEnd(&s);}\n' > "$_t/bz.c"
+    _lib=$(dep_try_link "$_t/bz.c" bzlib.h \
+        libbz2_dll.a bz2_dll.a libbz2.a bz2.a bz2.lib libbz2.lib bz2.dll -lbz2)
+    if [ -n "$_lib" ]; then
+        echo "    bzip2: $_lib"
+        _deps="$_deps -DBZIP2_LIBRARY_RELEASE=$_lib"
+        _pre=$(dep_header_prefix bzlib.h)
+        [ -n "$_pre" ] && _deps="$_deps -DBZIP2_INCLUDE_DIR=$_pre/include"
+    else
+        warn "bzip2: geen werkende bibliotheek gevonden (zie $_t/*.log)"
     fi
-    _hdr=$(dep_header_prefix iconv.h)
-    if [ -n "$_hdr" ]; then
-        _lib=$(dep_find_lib "$_hdr/lib" iconv_dll.a libiconv_dll.a libiconv.lib iconv.a libiconv.a)
-        if [ -n "$_lib" ]; then
-            echo "    iconv: $_hdr/include/iconv.h + $_lib"
-            _deps="$_deps -DIconv_INCLUDE_DIR=$_hdr/include -DIconv_LIBRARY=$_lib"
-        fi
+    printf '#include <iconv.h>\nint main(void){iconv_t c=iconv_open("UTF-8","ISO-8859-1");\nchar *i=0,*o=0; size_t a=0,b=0; iconv(c,&i,&a,&o,&b); return iconv_close(c);}\n' > "$_t/ic.c"
+    _lib=$(dep_try_link "$_t/ic.c" iconv.h \
+        iconv_dll.a libiconv_dll.a iconv.a libiconv.a libiconv.lib iconv.lib -liconv BUILTIN)
+    if [ "$_lib" = BUILTIN ]; then
+        echo "    iconv: in de C-bibliotheek"
+        _deps="$_deps -DIconv_IS_BUILT_IN=TRUE"
+    elif [ -n "$_lib" ]; then
+        echo "    iconv: $_lib"
+        _deps="$_deps -DIconv_IS_BUILT_IN=FALSE -DIconv_LIBRARY=$_lib"
+        _pre=$(dep_header_prefix iconv.h)
+        [ -n "$_pre" ] && _deps="$_deps -DIconv_INCLUDE_DIR=$_pre/include"
+    else
+        warn "iconv: geen werkende bibliotheek gevonden (zie $_t/*.log)"
     fi
 
     say "CMake configureren ($_gen) in $CLAMAV_BUILD"
