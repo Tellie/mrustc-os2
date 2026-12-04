@@ -1,0 +1,11 @@
+--- a/common/clamdcom.c
++++ b/common/clamdcom.c
+@@ -222,7 +222,7 @@
+     int close_fd = 0;
+ 
+     if (filename) {
+-        if ((fd = open(filename, O_RDONLY)) < 0) {
++        if ((fd = open(filename, O_RDONLY | O_BINARY)) < 0) {
+             logg(LOGG_INFO, "%s: Failed to open file\n", filename);
+             return 0;
+         }
