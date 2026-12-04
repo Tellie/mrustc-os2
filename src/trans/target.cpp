@@ -439,8 +439,10 @@ namespace
             // OS/2 (ArcaOS) with kLIBC and the bitwiseworks/Paul Smedley gcc.
             // - No -ffunction-sections/--gc-sections/--start-group (not supported by the OS/2 linkers)
             // - No -pthread/-latomic: add libraries via linker-opts in a TOML target if required
+            // - SSE2 floating point: Rust needs exact IEEE f32/f64 results; the x87 FPU
+            //   (gcc's default for i686) uses 80-bit intermediates and gives other results
             return TargetSpec {
-                "unix", "os2", "", {CodegenMode::Gnu11, true, "i686-pc-os2-emx", {}, {}, {}},
+                "unix", "os2", "", {CodegenMode::Gnu11, true, "i686-pc-os2-emx", {"-msse2", "-mfpmath=sse"}, {}, {}},
                 ARCH_X86
                 };
         }

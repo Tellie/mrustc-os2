@@ -95,7 +95,7 @@ alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
 
 
-ClamAV 1.4.7 - het Rust-deel (kit v015-v022)
+ClamAV 1.4.7 - het Rust-deel (kit v015-v023)
 --------------------------------------
 Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
 
@@ -138,6 +138,12 @@ rustfft, simd-adler32 en zune-core staat die detectie nu op false
 (clamav-1.4.7-os2-rust-fix1.patch + replace\rustfft\...).
 Getest: met mrustc voor Linux gebouwd slaagt clamav_rust_test helemaal,
 met dezelfde hashes als rustc. Komend van v021: patch, mrustc, clamav.
+v023: gcc rekende voor i686 met de x87-FPU (80 bits tussenresultaten);
+Rust verwacht exacte f32/f64 zoals SSE2. Daardoor week de PNG-hash af.
+mrustc compileert de C-code voor OS/2 nu met -msse2 -mfpmath=sse
+(fix-011; vereist een CPU met SSE2, net als rustc voor i686).
+Komend van v022: patch, mrustc, clamav. libstd is nog met x87 gebouwd;
+voor ClamAV maakt dat niet uit, later eens "clean" + std opnieuw doen.
 
 Let op:
 - De C-code van sommige crates is groot (image ~78 MB, moxcms ~52 MB,
