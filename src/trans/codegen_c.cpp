@@ -795,8 +795,9 @@ namespace {
                 << "\t}\n"
                 << "\treturn SIZE_MAX;\n"
                 << "}\n"
-                // Map of reversed nibbles                       0  1  2  3  4  5  6  7   8  9 10 11 12 14 15
-                << "static const uint8_t __mrustc_revmap[16] = { 0, 8, 4,12, 2,10, 6,14,  1, 9, 5,13, 3, 7,15};\n"
+                // Map of reversed nibbles                       0  1  2  3  4  5  6  7   8  9 10 11 12 13 14 15
+                // OS/2 port fix: the entry for 13 (=11) was missing, shifting 13..15
+                << "static const uint8_t __mrustc_revmap[16] = { 0, 8, 4,12, 2,10, 6,14,  1, 9, 5,13, 3,11, 7,15};\n"
                 << "static inline uint8_t __mrustc_bitrev8(uint8_t v) { if(v==0||v==0xFF) return v; return __mrustc_revmap[v>>4]|(__mrustc_revmap[v&15]<<4); }\n"
                 << "static inline uint16_t __mrustc_bitrev16(uint16_t v) { if(v==0) return 0; return ((uint16_t)__mrustc_bitrev8(v>>8))|((uint16_t)__mrustc_bitrev8(v)<<8); }\n"
                 << "static inline uint32_t __mrustc_bitrev32(uint32_t v) { if(v==0) return 0; return ((uint32_t)__mrustc_bitrev16(v>>16))|((uint32_t)__mrustc_bitrev16(v)<<16); }\n"

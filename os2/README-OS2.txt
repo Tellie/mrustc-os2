@@ -95,7 +95,7 @@ alleen library\ en vendor\ uit. Heb je de tarball al, zet hem dan in de
 mrustc-map; hij wordt dan niet opnieuw gedownload.
 
 
-ClamAV 1.4.7 - het Rust-deel (kit v015-v021)
+ClamAV 1.4.7 - het Rust-deel (kit v015-v022)
 --------------------------------------
 Komend van v014 (std werkt al): pak de zip uit over de oude kit en doe
 
@@ -129,6 +129,15 @@ Komend van v017: os2\build-os2.cmd patch, dan minicargo, dan clamav.
 #[export_name] (v021): mrustc kende #[export_name = "..."] niet, waardoor
 o.a. evidence_num_alerts en fuzzy_hash_calculate_image een interne naam
 kregen (fix-009). Komend van v020: patch, mrustc, clamav.
+v022: (1) bug in mrustc zelf: de opzoektabel voor reverse_bits miste een
+waarde, waardoor Huffman-decoders (PNG/deflate) foute codes maakten en met
+"entered unreachable code" stopten (fix-010). (2) Crates die tijdens het
+draaien SIMD kiezen (AVX2/SSE, via is_x86_feature_detected!) gebruiken
+instructies die mrustc niet kent; in crc32fast, half, memchr, moxcms, pxfm,
+rustfft, simd-adler32 en zune-core staat die detectie nu op false
+(clamav-1.4.7-os2-rust-fix1.patch + replace\rustfft\...).
+Getest: met mrustc voor Linux gebouwd slaagt clamav_rust_test helemaal,
+met dezelfde hashes als rustc. Komend van v021: patch, mrustc, clamav.
 
 Let op:
 - De C-code van sommige crates is groot (image ~78 MB, moxcms ~52 MB,
