@@ -1,0 +1,86 @@
+diff --git a/common/clamdcom.c b/common/clamdcom.c
+index 6379f16..0b6181d 100644
+--- a/common/clamdcom.c
++++ b/common/clamdcom.c
+@@ -40,6 +40,10 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <netdb.h>
++#ifdef __OS2__
++/* OS/2 port: getaddrinfo() and friends come from libcx */
++#include <libcx/net.h>
++#endif
+ #endif
+ 
+ #include "clamav.h"
+@@ -218,7 +222,7 @@ int send_fdpass(int sockd, const char *filename)
+     int close_fd = 0;
+ 
+     if (filename) {
+-        if ((fd = open(filename, O_RDONLY)) < 0) {
++        if ((fd = open(filename, O_RDONLY | O_BINARY)) < 0) {
+             logg(LOGG_INFO, "%s: Failed to open file\n", filename);
+             return 0;
+         }
+diff --git a/libclamunrar/os.hpp b/libclamunrar/os.hpp
+index 4b21e49..2461afd 100644
+--- a/libclamunrar/os.hpp
++++ b/libclamunrar/os.hpp
+@@ -192,11 +192,20 @@
+ #define CPATHDIVIDER '/'
+ #define MASKALL      L"*"
+ 
++#ifdef __OS2__
++// OS/2 port: kLIBC defaults to text mode, binary files need "b"
++#define READBINARY   "rb"
++#define READTEXT     "r"
++#define UPDATEBINARY "r+b"
++#define CREATEBINARY "w+b"
++#define WRITEBINARY  "wb"
++#else
+ #define READBINARY   "r"
+ #define READTEXT     "r"
+ #define UPDATEBINARY "r+"
+ #define CREATEBINARY "w+"
+ #define WRITEBINARY  "w"
++#endif
+ #define APPENDTEXT   "a"
+ 
+ #define _stdfunction 
+diff --git a/libclamunrar/raros.hpp b/libclamunrar/raros.hpp
+index 4f4f2ae..d3b4fe1 100644
+--- a/libclamunrar/raros.hpp
++++ b/libclamunrar/raros.hpp
+@@ -1,7 +1,9 @@
+ #ifndef _RAR_RAROS_
+ #define _RAR_RAROS_
+ 
+-#ifdef __EMX__
++// OS/2 port: kLIBC (gcc for OS/2) is Unix-like; the _EMX code is for the
++// old emx/DOS runtime (dos.h etc.), so use the _UNIX code there.
++#if defined(__EMX__) && !defined(__KLIBC__)
+   #define _EMX
+ #endif
+ 
+diff --git a/sigtool/sigtool.c b/sigtool/sigtool.c
+index 8e36a46..9f98467 100644
+--- a/sigtool/sigtool.c
++++ b/sigtool/sigtool.c
+@@ -172,7 +172,7 @@ static int hashpe(const char *filename, unsigned int class, int type)
+     cl_error_t ret;
+ 
+     /* Prepare file */
+-    fd = open(filename, O_RDONLY);
++    fd = open(filename, O_RDONLY | O_BINARY);
+     if (fd < 0) {
+         mprintf(LOGG_ERROR, "hashpe: Can't open file %s!\n", filename);
+         goto done;
+@@ -348,7 +348,7 @@ static int fuzzy_img_file(char *filename)
+     STATBUF st;
+     ssize_t bytes_read;
+ 
+-    if ((target_fd = open(filename, O_RDONLY)) == -1) {
++    if ((target_fd = open(filename, O_RDONLY | O_BINARY)) == -1) {
+         char err[128];
+         mprintf(LOGG_ERROR, "%s: Can't open file: %s\n", basename(filename), cli_strerror(errno, err, sizeof(err)));
+         goto done;
