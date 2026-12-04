@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v028
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v029
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -43,7 +43,7 @@
 
 set -u
 
-KIT_VERSION=v028
+KIT_VERSION=v029
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -595,6 +595,24 @@ step_clamav() {
 CLAMAV_BUILD=${CLAMAV_BUILD:-$ROOT/clamav-build}
 CLAMAV_PREFIX=${CLAMAV_PREFIX:-$ROOT/clamav-install}
 
+# Map (zonder /include) van de header die gcc echt gebruikt, bv. h:/extras
+dep_header_prefix() {
+    printf '#include <%s>\n' "$1" | $CC_OS2 -E -x c - 2>/dev/null | tr '\\' '/' |
+        sed -n "s|^# *[0-9]* \"\(.*\)/include/$1\".*|\1|p" | head -n 1
+}
+
+# Eerste bestaande bibliotheek uit de lijst in map $1
+dep_find_lib() {
+    _dl_dir=$1; shift
+    for _dl_n in "$@"; do
+        if [ -f "$_dl_dir/$_dl_n" ]; then
+            echo "$_dl_dir/$_dl_n"
+            return 0
+        fi
+    done
+    return 0
+}
+
 step_clamav_c() {
     need_root
     [ -f "$OUTDIR/libclamav_rust.a" ] || die "eerst: clamav (libclamav_rust.a ontbreekt)"
@@ -613,6 +631,27 @@ step_clamav_c() {
     if command -v ninja >/dev/null 2>&1; then _gen=Ninja; _mk=ninja; fi
     _abs_out=$(cd "$OUTDIR" && pwd)
 
+    # Header en bibliotheek moeten uit dezelfde installatie komen (bv. een
+    # eigen build in h:/extras naast de RPM's in /@unixroot/usr): kijk welke
+    # header gcc gebruikt en neem de bibliotheek uit dezelfde map.
+    _deps=""
+    _hdr=$(dep_header_prefix bzlib.h)
+    if [ -n "$_hdr" ]; then
+        _lib=$(dep_find_lib "$_hdr/lib" libbz2_dll.a bz2_dll.a libbz2.a bz2.lib bz2.a)
+        if [ -n "$_lib" ]; then
+            echo "    bzip2: $_hdr/include/bzlib.h + $_lib"
+            _deps="$_deps -DBZIP2_INCLUDE_DIR=$_hdr/include -DBZIP2_LIBRARY_RELEASE=$_lib"
+        fi
+    fi
+    _hdr=$(dep_header_prefix iconv.h)
+    if [ -n "$_hdr" ]; then
+        _lib=$(dep_find_lib "$_hdr/lib" iconv_dll.a libiconv_dll.a libiconv.lib iconv.a libiconv.a)
+        if [ -n "$_lib" ]; then
+            echo "    iconv: $_hdr/include/iconv.h + $_lib"
+            _deps="$_deps -DIconv_INCLUDE_DIR=$_hdr/include -DIconv_LIBRARY=$_lib"
+        fi
+    fi
+
     say "CMake configureren ($_gen) in $CLAMAV_BUILD"
     mkdir -p "$CLAMAV_BUILD"
     run_logged clamav-c-cmake cmake -S "$CLAMAVSRC" -B "$CLAMAV_BUILD" -G "$_gen" \
@@ -627,7 +666,7 @@ step_clamav_c() {
         -DENABLE_TESTS=OFF -DENABLE_MILTER=OFF -DENABLE_CLAMONACC=OFF \
         -DENABLE_SYSTEMD=OFF -DENABLE_MAN_PAGES=OFF -DENABLE_DOXYGEN=OFF \
         -DENABLE_UNRAR=ON -DBYTECODE_RUNTIME=interpreter \
-        ${CLAMAV_CMAKE_EXTRA:-}
+        $_deps ${CLAMAV_CMAKE_EXTRA:-}
 
     say "bouwen (ClamAV C/C++, een paar honderd bestanden)"
     _j=""; [ "$JOBS" != 1 ] && _j="-j $JOBS"
