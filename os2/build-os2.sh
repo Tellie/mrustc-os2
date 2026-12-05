@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v032
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v033
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -42,11 +42,13 @@
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
+#      DEP_LIBDIRS     extra mappen waarin clamav-c bzip2/iconv/curl zoekt,
+#                      bv. "c:/usr/lib" (naast de header-map en %UNIXROOT%/usr/lib)
 # ===========================================================================
 
 set -u
 
-KIT_VERSION=v032
+KIT_VERSION=v033
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -612,7 +614,9 @@ dep_try_link() {
     _dt_src=$1; _dt_hdr=$2; shift 2
     _dt_pre=$(dep_header_prefix "$_dt_hdr")
     _dt_log=${_dt_src%.c}.log
-    : > "$_dt_log"
+    _dt_tried=""
+    echo "header: ${_dt_pre:-?}/include/$_dt_hdr" > "$_dt_log"
+    echo "mappen: $_dt_pre/lib ${UNIXROOT:+$UNIXROOT/usr/lib} /@unixroot/usr/lib ${DEP_LIBDIRS:-}" >> "$_dt_log"
     for _dt_c in "$@"; do
         case $_dt_c in
             BUILTIN) _dt_try="" ;;
@@ -626,10 +630,14 @@ dep_try_link() {
             fi
             continue
         fi
-        for _dt_d in "$_dt_pre/lib" /@unixroot/usr/lib; do
-            [ -f "$_dt_d/$_dt_c" ] || continue
-            echo "== $_dt_d/$_dt_c" >> "$_dt_log"
-            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_d/$_dt_c" ${DEP_LIBS:-} >> "$_dt_log" 2>&1; then
+        for _dt_d in "$_dt_pre/lib" ${UNIXROOT:+"$UNIXROOT/usr/lib"} /@unixroot/usr/lib ${DEP_LIBDIRS:-}; do
+          # kandidaat mag jokertekens bevatten, bv. *curl*_dll.a
+          for _dt_f in $_dt_d/$_dt_c; do
+            [ -f "$_dt_f" ] || continue
+            case " $_dt_tried " in *" $_dt_f "*) continue ;; esac
+            _dt_tried="$_dt_tried $_dt_f"
+            echo "== $_dt_f" >> "$_dt_log"
+            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_f" ${DEP_LIBS:-} >> "$_dt_log" 2>&1; then
                 if [ "${DEP_RUN:-0}" = 1 ]; then
                     # ook echt uitvoeren: het programma moet OK printen
                     _dt_out=$("${_dt_src%.c}.exe" 2>&1)
@@ -639,8 +647,9 @@ dep_try_link() {
                         *) continue ;;
                     esac
                 fi
-                echo "$_dt_d/$_dt_c"; return 0
+                echo "$_dt_f"; return 0
             fi
+          done
         done
     done
     return 0
@@ -725,7 +734,7 @@ int main(void)
 }
 EOF_CU
     _lib=$(DEP_RUN=1 dep_try_link "$_t/cu.c" curl/curl.h \
-        libcurl_dll.a curl_dll.a libcurl.lib curl.lib libcurl.a curl.a)
+        libcurl_dll.a curl_dll.a '*curl*_dll.a' libcurl.lib curl.lib '*curl*.lib' libcurl.a curl.a)
     if [ -n "$_lib" ]; then
         echo "    curl: $_lib ($(tail -n 1 "$_t/cu.log" | sed 's/^ *uitvoer: //'))"
         _deps="$_deps -DCURL_NO_CURL_CMAKE=ON -DCURL_LIBRARY=$_lib -DCURL_LIBRARY_RELEASE=$_lib"
@@ -896,7 +905,7 @@ EOF_CC
 }
 
 # --- hoofdprogramma ---------------------------------------------------------
-[ $# -ge 1 ] || { sed -n '2,48p' "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n '2,50p' "$0"; exit 1; }
 case "$1" in
     check)     step_check ;;
     patch)     step_patch ;;
