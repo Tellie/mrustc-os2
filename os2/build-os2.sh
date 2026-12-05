@@ -48,7 +48,7 @@
 
 set -u
 
-KIT_VERSION=v034
+KIT_VERSION=v035
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -872,7 +872,13 @@ EOF_FC
 step_clamav_clamd() {
     need_root
     _bin=$CLAMAV_PREFIX/bin
-    [ -f "$_bin/clamd.exe" ] || die "eerst: clamav-db (installeert ClamAV)"
+    # clamd wordt door ClamAV in sbin/ geinstalleerd, clamdscan in bin/
+    _clamd=
+    for _f in "$CLAMAV_PREFIX/sbin/clamd.exe" "$_bin/clamd.exe"; do
+        [ -f "$_f" ] && { _clamd=$_f; break; }
+    done
+    [ -n "$_clamd" ] || die "clamd.exe niet gevonden in $CLAMAV_PREFIX/sbin of bin (eerst: clamav-db)"
+    [ -f "$_bin/clamdscan.exe" ] || die "clamdscan.exe niet gevonden in $_bin (eerst: clamav-db)"
     ls "$CLAMAV_DBDIR" 2>/dev/null | grep -q '^daily\.c[lv]d$' || die "eerst: clamav-db (database ontbreekt)"
 
     _cc=$CLAMAV_PREFIX/etc/clamd-os2test.conf
@@ -889,7 +895,7 @@ EOF_CC
 
     say "clamd starten (database laden duurt even)"
     rm -f "$LOGDIR/clamd.log"
-    "$_bin/clamd.exe" --config-file="$_cc" > "$LOGDIR/clamd-stdout.log" 2>&1 &
+    "$_clamd" --config-file="$_cc" > "$LOGDIR/clamd-stdout.log" 2>&1 &
     _pid=$!
     echo "    clamd pid $_pid"
 
