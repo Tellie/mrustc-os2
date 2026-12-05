@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v041
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v042
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -46,7 +46,9 @@
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
-#      PKG_REV         revisienummer van het pakket (standaard 1)
+#      PKG_REV         revisienummer van het pakket (standaard 2)
+#      CALAMITY_EXE    clamav-package: pad naar calamity.exe (GUI) om mee te nemen
+#      QT_PLUGINS_DIR  clamav-package: Qt-pluginmap (standaard <Qt>/plugins)
 #      PKG_NORPM=1     clamav-package: rpm niet raadplegen (alles meeleveren)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 #      DEP_LIBDIRS     extra mappen waarin clamav-c bzip2/iconv/curl zoekt,
@@ -55,7 +57,7 @@
 
 set -u
 
-KIT_VERSION=v041
+KIT_VERSION=v042
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1017,7 +1019,7 @@ step_clamav_package() {
     [ -f "$_bin/clamscan.exe" ] || die "eerst: clamav-db (installeert ClamAV)"
     command -v zip >/dev/null 2>&1 || die "zip niet gevonden (yum install zip)"
 
-    _name=clamav-$CLAMAV_VERSION-os2-r${PKG_REV:-1}
+    _name=clamav-$CLAMAV_VERSION-os2-r${PKG_REV:-2}
     _pkgdir=$ROOT/clamav-package
     _stage=$_pkgdir/$_name
     say "pakket $_name samenstellen in $_stage"
@@ -1035,6 +1037,19 @@ step_clamav_package() {
         || cp "$CLAMAVSRC"/etc/*.conf.sample "$_stage/etc/" 2>/dev/null
     cp "$CLAMAVSRC/COPYING.txt" "$CLAMAVSRC"/COPYING/* "$_stage/doc/" 2>/dev/null
     cp "$CLAMAVSRC/NEWS.md" "$_stage/doc/" 2>/dev/null
+
+    # Calamity (GUI): CALAMITY_EXE, anders <root>\calamity.exe of al in bin\
+    _cal=${CALAMITY_EXE:-}
+    [ -z "$_cal" ] && [ -f "$ROOT/calamity.exe" ] && _cal=$ROOT/calamity.exe
+    if [ -n "$_cal" ]; then
+        [ -f "$_cal" ] || die "CALAMITY_EXE=$_cal bestaat niet"
+        cp "$_cal" "$_stage/bin/calamity.exe" || die "kopieren van $_cal mislukt"
+    fi
+    if [ -f "$_stage/bin/calamity.exe" ]; then
+        echo "    GUI: calamity.exe meegenomen"
+    else
+        warn "geen Calamity (GUI) in het pakket: set CALAMITY_EXE=F:/calamity-os2/build-os2/calamity.exe"
+    fi
     ls "$_stage/bin" "$_stage/sbin" | sed 's/^/    /'
 
     # --- DLL-afhankelijkheden -------------------------------------------------
@@ -1064,7 +1079,40 @@ step_clamav_package() {
         warn "rpm niet gevonden: alle DLL's zouden meegeleverd worden"
     fi
     : > "$_pkgdir/rpm.txt"
-    _todo=$("$_lxi" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe 2>>"$LOGDIR/clamav-package-dlls.log" | tr -d '\r' | cut -f2 | sort -u)
+
+    # Qt-plugins voor Calamity: Qt laadt platforms\*.dll pas tijdens het
+    # draaien (lximports ziet ze dus niet); ze gaan naar bin\platforms\ (Qt
+    # zoekt naast het programma). Map: QT_PLUGINS_DIR of <Qt>\plugins naast
+    # de map met de Qt Core-DLL.
+    if [ -f "$_stage/bin/calamity.exe" ]; then
+        _qtplug=${QT_PLUGINS_DIR:-}
+        if [ -z "$_qtplug" ]; then
+            _qtcore=$("$_lxi" "$_stage/bin/calamity.exe" 2>/dev/null | tr -d '\r' | cut -f2 | grep -i '^QT[56]C' | head -n 1)
+            if [ -n "$_qtcore" ]; then
+                _qtp=$(pkg_find_dll "$_qtcore")
+                if [ -n "$_qtp" ]; then
+                    _qtprefix=${_qtp%/*}; _qtprefix=${_qtprefix%/*}
+                    _qtplug=$_qtprefix/plugins
+                fi
+            fi
+        fi
+        _qtplug=$(echo "$_qtplug" | tr '\\' '/')
+        if [ -n "$_qtplug" ] && [ -d "$_qtplug/platforms" ]; then
+            for _sub in platforms styles; do
+                if ls "$_qtplug/$_sub"/*.dll >/dev/null 2>&1 || ls "$_qtplug/$_sub"/*.DLL >/dev/null 2>&1; then
+                    mkdir -p "$_stage/bin/$_sub"
+                    cp "$_qtplug/$_sub"/*.[dD][lL][lL] "$_stage/bin/$_sub/" 2>/dev/null
+                fi
+            done
+            echo "    Qt-plugins: $_qtplug (platforms, styles)"
+        else
+            warn "Qt-plugins niet gevonden (Calamity start dan niet): set QT_PLUGINS_DIR=h:/usr/qt6-683/plugins"
+        fi
+    fi
+
+    _todo=$("$_lxi" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe \
+            $(find "$_stage/bin" -mindepth 2 -iname '*.dll' 2>/dev/null) \
+            2>>"$LOGDIR/clamav-package-dlls.log" | tr -d '\r' | cut -f2 | sort -u)
     _seen=" "; _bundled=; _missing=
     while [ -n "$_todo" ]; do
         _next=
@@ -1091,8 +1139,7 @@ step_clamav_package() {
                 echo "$_d $_rpm" >> "$_pkgdir/rpm.txt"
             else
                 echo "    $_d: meegeleverd ($_p)" >> "$LOGDIR/clamav-package-dlls.log"
-                mkdir -p "$_stage/dll"
-                cp "$_p" "$_stage/dll/" || die "kopieren van $_p mislukt"
+                cp "$_p" "$_stage/bin/" || die "kopieren van $_p mislukt"
                 _bundled="$_bundled $_d"
                 _next="$_next $("$_lxi" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\n' ' ')"
             fi
@@ -1116,11 +1163,11 @@ step_clamav_package() {
         sort -u "$_pkgdir/rpm.txt" | awk '{ printf "%-14s %s\n", $1, $2 }'
         if [ -n "$_bundled" ]; then
             echo ""
-            echo "Included in dll\\ (no RPM package found on the build system):"
+            echo "Included in bin\\ (no RPM package found on the build system):"
             for _d in $_bundled; do echo "    $_d.DLL"; done
         fi
     } > "$_stage/REQUIREMENTS.txt"
-    [ -n "$_bundled" ] && warn "meegeleverd in dll\\ (geen RPM gevonden):$_bundled"
+    [ -n "$_bundled" ] && warn "meegeleverd in bin\\ (geen RPM gevonden):$_bundled"
     [ -n "$_missing" ] && warn "niet gevonden (controleer zelf):$_missing"
 
     # --- teksten en install.cmd ---------------------------------------------------

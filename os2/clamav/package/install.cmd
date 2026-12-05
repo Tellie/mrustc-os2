@@ -87,15 +87,18 @@ end
 else say 'Kept existing: 'cc
 
 /* --- helper scripts ---------------------------------------------------- */
-call SysFileTree target'\dll\*.dll', 'd.', 'FO'
+/* DLLs without an RPM package are shipped in bin\ */
+call SysFileTree target'\bin\*.dll', 'd.', 'FO'
 hasdll = (d.0 > 0)
+call SysFileTree target'\bin\calamity.exe', 'g.', 'FO'
+hasgui = (g.0 > 0)
 
 env = target'\clamav-env.cmd'
 call SysFileDelete env
 call lineout env, '@echo off'
 call lineout env, 'rem ClamAV environment (written by install.cmd)'
 call lineout env, 'SET PATH='target'\bin;'target'\sbin;%PATH%'
-if hasdll then call lineout env, 'SET BEGINLIBPATH='target'\dll;%BEGINLIBPATH%'
+if hasdll then call lineout env, 'SET BEGINLIBPATH='target'\bin;%BEGINLIBPATH%'
 call lineout env, 'if "%TMPDIR%"=="" SET TMPDIR='target'\tmp'
 call lineout env
 say 'Written: 'env
@@ -112,7 +115,7 @@ say 'Written: 'cs
 /* --- do the programs start? ---------------------------------------------- */
 say ''
 say 'Checking that clamscan starts ...'
-if hasdll then 'SET BEGINLIBPATH='target'\dll'
+if hasdll then 'SET BEGINLIBPATH='target'\bin'
 'SET TMPDIR='target'\tmp'
 target'\bin\clamscan.exe --version'
 if rc \= 0 then do
@@ -136,9 +139,27 @@ if translate(left(strip(answer), 1)) \= 'N' then do
     if rc \= 0 then say 'freshclam reported an error (return code 'rc'); you can run it again later.'
 end
 
+/* --- Calamity (GUI) ------------------------------------------------------ */
+if hasgui then do
+    say ''
+    call charout , 'Create a "Calamity" (ClamAV GUI) icon on the desktop? (Y/n) '
+    parse pull answer
+    if translate(left(strip(answer), 1)) \= 'N' then do
+        setup = 'EXENAME='target'\bin\calamity.exe;STARTUPDIR='target'\bin;OBJECTID=<CLAMAV_CALAMITY>'
+        if SysCreateObject('WPProgram', 'Calamity', '<WP_DESKTOP>', setup, 'R') then
+            say 'Desktop icon created.'
+        else
+            say 'Could not create the desktop icon; start 'target'\bin\calamity.exe yourself.'
+    end
+end
+
 say ''
 say 'ClamAV is installed in 'target'.'
 say ''
+if hasgui then do
+    say 'Graphical interface: Calamity ('target'\bin\calamity.exe)'
+    say ''
+end
 say 'In a CMD.EXE window, first run:   'target'\clamav-env.cmd'
 say 'then for example:'
 say '    freshclam                    update the virus database'
