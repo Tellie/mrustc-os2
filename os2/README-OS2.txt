@@ -219,13 +219,16 @@ libstd met SSE2 (fix-011), daarna clamav t/m clamav-package:
    os2\build-os2.cmd rebuild
 Alleen de ClamAV-stappen achter elkaar: os2\build-os2.cmd clamav-all
 
-Pakket r2 met Calamity (GUI), kit v042:
+Pakketten (kit v043): ClamAV en Calamity apart
+   os2\build-os2.cmd clamav-package     -> clamav-1.4.7-os2-r2.zip (zonder Qt)
    set CALAMITY_EXE=F:/calamity-os2/build-os2/calamity.exe
-   os2\build-os2.cmd clamav-package
-Calamity gaat naar bin\, de Qt-platformplugin naar bin\platforms\ (Qt laadt
-die pas tijdens het draaien, lximports ziet hem niet). DLL's zonder RPM gaan
-nu ook naar bin\ (was dll\). install.cmd maakt desgewenst een
-bureaubladicoon. Andere Qt-pluginmap: set QT_PLUGINS_DIR=...
+   os2\build-os2.cmd calamity-package   -> calamity-os2-r1.zip
+Calamity-pakket: calamity.exe, Qt-DLL's die niet uit een RPM komen en de
+Qt-platformplugin (bin\platforms\; Qt laadt die pas tijdens het draaien,
+lximports ziet hem niet). install.cmd zet alles naast clamscan.exe en maakt
+desgewenst een bureaubladicoon. Andere Qt-pluginmap: set QT_PLUGINS_DIR=...
+LICENSE.md uit de broncode: set CALAMITY_SRC=F:/calamity-os2 (standaard de
+map boven build-os2). Revisie: set CALAMITY_REV=2.
 
 Wat de C-patch doet (gebaseerd op Paul Smedley's port van 0.103.10):
 - CMake: optie CLAMAV_RUST_PREBUILT (geen cargo nodig), C_OS2.

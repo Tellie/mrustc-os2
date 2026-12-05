@@ -6,9 +6,9 @@ huidige LTS-versie, inclusief het Rust-deel (gecompileerd met mrustc).
 
 Nieuw in deze update (r2)
 -------------------------
-- Calamity, een grafische schil voor ClamAV (Qt 6): scannen, database
-  bijwerken, geplande scans en updates, geschiedenis en rapporten.
-  install.cmd kan een icoon op het bureaublad zetten.
+- Nieuw, als apart pakket (calamity-os2-r1.zip): Calamity, een grafische
+  schil voor ClamAV (Qt 6): scannen, database bijwerken, geplande scans en
+  updates, geschiedenis en rapporten.
 - Geen rare tekens ("7h71") meer bij de voortgangsbalken in CMD.EXE.
 - ClamAV vindt etc\ en share\clamav\ vanaf zijn eigen map.
 

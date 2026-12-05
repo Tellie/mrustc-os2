@@ -1,0 +1,19 @@
+Calamity voor OS/2 en ArcaOS  (pakket @PKG_NAME@)
+=================================================
+
+Calamity is een grafische schil (Qt 6) voor de virusscanner ClamAV:
+scannen (ook door slepen), de virusdatabase bijwerken, geplande scans en
+updates, uitzonderingen, geschiedenis en HTML-rapporten.
+
+Vereist: ClamAV voor OS/2 (clamav-@CLAMAV_VERSION@-os2-r2.zip of nieuwer) en
+de pakketten uit REQUIREMENTS.txt, bv.:
+    @YUM_LINE@
+
+Installeren: pak deze zip uit en start in een CMD.EXE-venster:
+    install.cmd
+Het script vraagt de map van clamscan.exe (de bin-map van ClamAV; staat die
+in PATH dan wordt hij zelf gevonden), zet Calamity met de Qt-bestanden daar
+neer en biedt een bureaubladicoon aan.
+
+Instellingen en rapporten staan in %HOME%\.calamity. Zie README.txt (Engels)
+voor meer informatie, de licentie (GPL v3) en de broncode.

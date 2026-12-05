@@ -11,10 +11,9 @@ Built on @BUILD_DATE@ with kit @KIT_VERSION@ of
 
 What's new in this update (r2)
 ------------------------------
-- Calamity, a graphical interface for ClamAV (Qt 6), is included:
-  scan files and directories, update the virus database, schedule scans
-  and updates, scan history and reports. install.cmd can put an icon on
-  the desktop.
+- New, as a separate package (calamity-os2-r1.zip): Calamity, a graphical
+  interface for ClamAV (Qt 6) - scan, update the virus database, schedule
+  scans and updates, scan history and reports.
 - The progress bars of clamscan and freshclam no longer show stray
   characters ("7h71") in CMD.EXE.
 - ClamAV finds etc\ and share\clamav\ relative to its own directory, so
@@ -46,20 +45,10 @@ The environment variables CLAMAV_CONFDIR and CLAMAV_DATADIR override etc\
 and share\clamav\.
 
 
-Calamity (graphical interface)
-------------------------------
-Start <ClamAV>\bin\calamity.exe or the desktop icon. Calamity uses
-clamscan.exe and freshclam.exe from the same directory and keeps its
-settings and reports in %HOME%\.calamity. Calamity needs Qt 6; the Qt DLLs
-and the platform plugin (bin\platforms\) are included if they did not come
-from an RPM package. The icon starts Calamity with bin\ as working
-directory; this finds the included DLLs when LIBPATH in CONFIG.SYS starts
-with "." (the ArcaOS default).
-Without a system tray Calamity shows its window at startup, and closing the
-window ends the program.
-
-Calamity: https://github.com/jplozf/calamity (GPL v3), OS/2 port:
-https://github.com/tellie/calamity (branch os2).
+Graphical interface
+-------------------
+A graphical interface, Calamity (Qt 6), is available as a separate package:
+calamity-os2-r1.zip. Install ClamAV first, then run its install.cmd.
 
 
 Usage
@@ -95,6 +84,6 @@ other licences in doc\. The ClamAV source code is available from
     https://www.clamav.net/downloads  (clamav-@CLAMAV_VERSION@.tar.gz)
 and all OS/2 changes (patches) and the build script are in
     https://github.com/tellie/mrustc-os2  (branch os2, directory os2/)
-Calamity is licensed under the GNU GPL version 3.
+
 
 OS/2 port: Elbert Pol (TeLLie)
