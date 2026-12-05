@@ -1,0 +1,76 @@
+--- a/clamscan/manager.c
++++ b/clamscan/manager.c
+@@ -861,7 +861,7 @@
+ 
+     sigloadProgress->lastRunTime = curtime;
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7l");
+ #endif
+     if (fraction_loaded <= 0.0) {
+@@ -904,7 +904,7 @@
+         fprintf(stdout, "\n");
+         sigloadProgress->bComplete = 1;
+     }
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7h");
+ #endif
+     fflush(stdout);
+@@ -945,7 +945,7 @@
+ 
+     engineCompileProgress->lastRunTime = curtime;
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7l");
+ #endif
+     if (fraction_compiled <= 0.0) {
+@@ -988,7 +988,7 @@
+         fprintf(stdout, "\n");
+         engineCompileProgress->bComplete = 1;
+     }
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7h");
+ #endif
+     fflush(stdout);
+@@ -1029,7 +1029,7 @@
+ 
+     engineFreeProgress->lastRunTime = curtime;
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7l");
+ #endif
+     fprintf(stdout, "Unloading");
+@@ -1059,7 +1059,7 @@
+         fprintf(stdout, "\n");
+         engineFreeProgress->bComplete = 1;
+     }
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7h");
+ #endif
+     fflush(stdout);
+--- a/libfreshclam/libfreshclam_internal.c
++++ b/libfreshclam/libfreshclam_internal.c
+@@ -494,7 +494,7 @@
+ 
+     xferProg->lastRunTime = curtime;
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7l");
+ #endif
+ #ifdef TIME_IN_US
+@@ -551,7 +551,7 @@
+         fprintf(stdout, "\n");
+         xferProg->bComplete = 1;
+     }
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__OS2__) /* OS/2: CMD.EXE ANSI kent dit niet */
+     fprintf(stdout, "\e[?7h");
+ #endif
+     fflush(stdout);
