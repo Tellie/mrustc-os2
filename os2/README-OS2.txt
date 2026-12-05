@@ -180,6 +180,16 @@ de Rust-code). Installeren: ninja -C clamav-build install.
 Vindt CMake een bibliotheek niet: zet CLAMAV_CMAKE_EXTRA, bv.
    set CLAMAV_CMAKE_EXTRA=-DJSONC_INCLUDE_DIR=h:/usr/include/json-c
 
+Daarna (kit v031):
+   os2\build-os2.cmd clamav-db      installeren naar clamav-install\,
+                                   freshclam.conf maken, de echte
+                                   virusdatabase downloaden, scannen
+   os2\build-os2.cmd clamav-clamd   clamd starten (LocalSocket
+                                   \socket\tmp\clamd.sock), testen met
+                                   clamdscan en clamdscan --stream, stoppen
+Logs: os2\logs\clamav-freshclam.log, clamav-db-scan.log, clamd.log,
+clamdscan.log, clamdscan-stream.log.
+
 Wat de C-patch doet (gebaseerd op Paul Smedley's port van 0.103.10):
 - CMake: optie CLAMAV_RUST_PREBUILT (geen cargo nodig), C_OS2.
 - mpool: DosAllocMem met OBJ_ANY (hoog geheugen) i.p.v. mmap.

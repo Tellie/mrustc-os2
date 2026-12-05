@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v030
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v031
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -24,6 +24,8 @@
 #                 ~100 crates) tot libclamav_rust.a en test het vanuit C (na "std")
 #      clamav-c   ClamAV C-kant met CMake: clamscan, freshclam, clamd, sigtool, ...
 #                 statisch gelinkt met libclamav_rust.a; test met EICAR (na "clamav")
+#      clamav-db  installeren, echte virusdatabase met freshclam, scannen (na "clamav-c")
+#      clamav-clamd  clamd starten, testen met clamdscan (ook --stream), stoppen
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -38,12 +40,13 @@
 #      CLAMAV_VERSION  (standaard 1.4.7; er is alleen een patch voor 1.4.7)
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
+#      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 # ===========================================================================
 
 set -u
 
-KIT_VERSION=v030
+KIT_VERSION=v031
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -735,8 +738,118 @@ step_clamav_c() {
     fi
 }
 
+
+# --- ClamAV: installeren + echte database (freshclam) + scannen ---------------
+CLAMAV_DBDIR=${CLAMAV_DBDIR:-$CLAMAV_PREFIX/share/clamav}
+
+clamav_write_testfiles() {
+    rm -rf "$1" && mkdir -p "$1" || die "kan $1 niet maken"
+    printf 'X5O!P%%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > "$1/eicar.com"
+    cp "$KIT_DIR/test/clamav/test.png" "$1/plaatje.png"
+    echo "schoon bestand" > "$1/schoon.txt"
+}
+
+step_clamav_db() {
+    need_root
+    [ -f "$CLAMAV_BUILD/clamscan/clamscan.exe" ] || die "eerst: clamav-c"
+    _mk=make; command -v ninja >/dev/null 2>&1 && [ -f "$CLAMAV_BUILD/build.ninja" ] && _mk=ninja
+
+    say "installeren naar $CLAMAV_PREFIX"
+    run_logged clamav-install $_mk -C "$CLAMAV_BUILD" install
+    _bin=$CLAMAV_PREFIX/bin
+    mkdir -p "$CLAMAV_PREFIX/etc" "$CLAMAV_DBDIR" || die "kan mappen niet maken"
+
+    _fc=$CLAMAV_PREFIX/etc/freshclam.conf
+    if [ ! -f "$_fc" ]; then
+        say "freshclam.conf schrijven"
+        cat > "$_fc" <<EOF_FC
+# freshclam.conf voor OS/2 (gemaakt door build-os2.sh)
+DatabaseDirectory $CLAMAV_DBDIR
+DatabaseMirror database.clamav.net
+UpdateLogFile $CLAMAV_PREFIX/freshclam.log
+LogTime yes
+EOF_FC
+    else
+        echo "    $_fc bestaat al (niet overschreven)"
+    fi
+
+    say "virusdatabase downloaden met freshclam (eerste keer ~250 MB)"
+    run_logged clamav-freshclam "$_bin/freshclam.exe" --config-file="$_fc" --stdout
+    ls -l "$CLAMAV_DBDIR" | sed 's/^/    /'
+    ls "$CLAMAV_DBDIR" | grep -q '^main\.c[lv]d$' || die "main.cvd/main.cld ontbreekt na freshclam"
+    ls "$CLAMAV_DBDIR" | grep -q '^daily\.c[lv]d$' || die "daily.cvd/daily.cld ontbreekt na freshclam"
+
+    say "scannen met de echte database (laden kost even tijd en geheugen)"
+    _t=$CLAMAV_PREFIX/os2-scantest
+    clamav_write_testfiles "$_t"
+    _s0=$(date +%s)
+    "$_bin/clamscan.exe" -d "$CLAMAV_DBDIR" "$_t" 2>&1 | tee "$LOGDIR/clamav-db-scan.log" | sed 's/^/    /'
+    _s1=$(date +%s)
+    echo "    tijd: $((_s1 - _s0)) s"
+    if grep -q "eicar.com: .*FOUND" "$LOGDIR/clamav-db-scan.log" &&
+       grep -q "schoon.txt: OK" "$LOGDIR/clamav-db-scan.log"; then
+        say "GELUKT - freshclam en clamscan werken met de echte database"
+        echo "    voortaan bijwerken: $_bin/freshclam.exe --config-file=$_fc"
+    else
+        die "scan met de echte database niet zoals verwacht (zie $LOGDIR/clamav-db-scan.log)"
+    fi
+}
+
+# --- ClamAV: clamd starten en testen met clamdscan ----------------------------
+step_clamav_clamd() {
+    need_root
+    _bin=$CLAMAV_PREFIX/bin
+    [ -f "$_bin/clamd.exe" ] || die "eerst: clamav-db (installeert ClamAV)"
+    ls "$CLAMAV_DBDIR" 2>/dev/null | grep -q '^daily\.c[lv]d$' || die "eerst: clamav-db (database ontbreekt)"
+
+    _cc=$CLAMAV_PREFIX/etc/clamd-os2test.conf
+    say "clamd-os2test.conf schrijven"
+    cat > "$_cc" <<EOF_CC
+# clamd-configuratie voor de test op OS/2 (gemaakt door build-os2.sh)
+# LocalSocket wordt op OS/2 \\socket\\tmp\\clamd.sock (geen bestand)
+LocalSocket /tmp/clamd.sock
+DatabaseDirectory $CLAMAV_DBDIR
+Foreground yes
+LogFile $LOGDIR/clamd.log
+LogTime yes
+EOF_CC
+
+    say "clamd starten (database laden duurt even)"
+    rm -f "$LOGDIR/clamd.log"
+    "$_bin/clamd.exe" --config-file="$_cc" > "$LOGDIR/clamd-stdout.log" 2>&1 &
+    _pid=$!
+    echo "    clamd pid $_pid"
+
+    if ! "$_bin/clamdscan.exe" --config-file="$_cc" --ping 120:2 2>&1 | sed 's/^/    /'; then
+        kill $_pid 2>/dev/null
+        tail -n 20 "$LOGDIR/clamd.log" 2>/dev/null | sed 's/^/    clamd.log: /'
+        die "clamd antwoordt niet op PING (zie $LOGDIR/clamd.log en clamd-stdout.log)"
+    fi
+
+    _t=$CLAMAV_PREFIX/os2-scantest
+    clamav_write_testfiles "$_t"
+    _ok=1
+    say "clamdscan (clamd opent de bestanden zelf)"
+    "$_bin/clamdscan.exe" --config-file="$_cc" "$_t" 2>&1 | tee "$LOGDIR/clamdscan.log" | sed 's/^/    /'
+    grep -q "eicar.com: .*FOUND" "$LOGDIR/clamdscan.log" || _ok=0
+    say "clamdscan --stream (bestanden via de socket naar clamd)"
+    "$_bin/clamdscan.exe" --config-file="$_cc" --stream "$_t" 2>&1 | tee "$LOGDIR/clamdscan-stream.log" | sed 's/^/    /'
+    grep -q "eicar.com: .*FOUND" "$LOGDIR/clamdscan-stream.log" || _ok=0
+
+    say "clamd stoppen"
+    kill $_pid 2>/dev/null
+    sleep 2
+    tail -n 5 "$LOGDIR/clamd.log" 2>/dev/null | sed 's/^/    clamd.log: /'
+
+    if [ $_ok = 1 ]; then
+        say "GELUKT - clamd en clamdscan werken op OS/2"
+    else
+        die "clamdscan vond EICAR niet (zie $LOGDIR/clamdscan*.log en clamd.log)"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
-[ $# -ge 1 ] || { sed -n '2,44p' "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n '2,48p' "$0"; exit 1; }
 case "$1" in
     check)     step_check ;;
     patch)     step_patch ;;
@@ -750,6 +863,8 @@ case "$1" in
     diag)      step_diag ;;
     clamav)    step_clamav ;;
     clamav-c)  step_clamav_c ;;
+    clamav-db) step_clamav_db ;;
+    clamav-clamd) step_clamav_clamd ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
                    && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;
