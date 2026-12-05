@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v039
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v040
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -47,6 +47,7 @@
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
 #      PKG_REV         revisienummer van het pakket (standaard 1)
+#      PKG_NORPM=1     clamav-package: rpm niet raadplegen (alles meeleveren)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 #      DEP_LIBDIRS     extra mappen waarin clamav-c bzip2/iconv/curl zoekt,
 #                      bv. "c:/usr/lib" (naast de header-map en %UNIXROOT%/usr/lib)
@@ -54,7 +55,7 @@
 
 set -u
 
-KIT_VERSION=v039
+KIT_VERSION=v040
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -991,25 +992,22 @@ pkg_find_dll() {
 }
 
 # naam van het RPM-pakket waar een bestand bij hoort (leeg als geen).
-# Probeert het pad zoals gevonden, met kleine letters, en als /@unixroot-pad.
+# Alle schrijfwijzen (zoals gevonden, kleine letters, /@unixroot-pad) gaan in
+# EEN rpm-aanroep: rpm opent zijn database per aanroep en dat is traag.
 pkg_rpm_owner() {
     [ -n "$PKG_RPM" ] || return 0
     _ro_p=$(echo "$1" | tr '\\' '/')
     _ro_dir=${_ro_p%/*}; _ro_f=${_ro_p##*/}
     _ro_lc=$_ro_dir/$(echo "$_ro_f" | tr 'A-Z' 'a-z')
+    set --
     for _ro_try in "$_ro_p" "$_ro_lc"; do
-        for _ro_v in "$_ro_try" \
-            "$(echo "$_ro_try" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")" \
+        set -- "$@" "$_ro_try" \
             "$(echo "$_ro_try" | sed "s|^[A-Za-z]:/usr/|/@unixroot/usr/|")" \
-            "$(echo "$_ro_try" | sed "s|^[A-Za-z]:/|/|")"; do
-            _ro_n=$("$PKG_RPM" -qf --qf '%{NAME}\n' "$_ro_v" 2>&1 | tr -d '\r' | head -n 1)
-            echo "      rpm -qf $_ro_v -> $_ro_n" >> "$LOGDIR/clamav-package-dlls.log"
-            case $_ro_n in
-                ""|*" "*|*:*) ;;
-                *) echo "$_ro_n"; return 0 ;;
-            esac
-        done
+            "$(echo "$_ro_try" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")"
     done
+    _ro_out=$("$PKG_RPM" -qf --qf '%{NAME}\n' "$@" 2>&1 | tr -d '\r')
+    printf '%s\n' "$_ro_out" | sed "s|^|      rpm -qf $_ro_lc: |" >> "$LOGDIR/clamav-package-dlls.log"
+    printf '%s\n' "$_ro_out" | grep -v '[ :]' | grep -v '^$' | head -n 1
     return 0
 }
 
@@ -1059,6 +1057,7 @@ step_clamav_package() {
     echo "    zoekpad: $PKG_LIBPATH" > "$LOGDIR/clamav-package-dlls.log"
 
     PKG_RPM=$(command -v rpm 2>/dev/null)
+    [ "${PKG_NORPM:-0}" = 1 ] && PKG_RPM=
     if [ -n "$PKG_RPM" ]; then
         echo "    rpm: $PKG_RPM" >> "$LOGDIR/clamav-package-dlls.log"
     else
@@ -1072,6 +1071,7 @@ step_clamav_package() {
         for _d in $_todo; do
             case "$_seen" in *" $_d "*) continue ;; esac
             _seen="$_seen$_d "
+            printf '    %s ...\r' "$_d"
             case $_d in
                 DOSCALLS|DOSCALL1|KBDCALLS|VIOCALLS|MOUCALLS|MSG|NLS|SESMGR|QUECALLS|PMWIN|PMGPI|PMSHAPI|SO32DLL|TCP32DLL|TCPIP32)
                     echo "    $_d: systeem" >> "$LOGDIR/clamav-package-dlls.log"; continue ;;
@@ -1099,6 +1099,7 @@ step_clamav_package() {
         done
         _todo=$_next
     done
+    printf '%40s\r' ''
     sed 's/^/  /' "$LOGDIR/clamav-package-dlls.log" | grep -v "zoekpad\|rpm -qf\|    rpm:"
 
     _pkgs=$(cut -d' ' -f2 "$_pkgdir/rpm.txt" | sort -u | tr '\n' ' ' | sed 's/ *$//')
