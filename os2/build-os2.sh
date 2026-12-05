@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v037
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v038
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -54,7 +54,7 @@
 
 set -u
 
-KIT_VERSION=v037
+KIT_VERSION=v038
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -612,17 +612,27 @@ dep_header_prefix() {
         sed -n "s|^# *[0-9]* \"\(.*\)/include/$1\".*|\1|p" | head -n 1
 }
 
-# Probeer bron $1 (die header $2 gebruikt) te linken met elke kandidaat:
-# eerst in <prefix van de header>/lib, dan in /@unixroot/usr/lib; "-lxxx" en
-# BUILTIN (geen extra bibliotheek) worden letterlijk geprobeerd.
-# Geeft de eerste kandidaat die linkt.
+# Probeer bron $1 (die header $2 gebruikt) te linken met elke kandidaat.
+# Volgorde van de mappen: eerst de RPM-map (%UNIXROOT%/usr/lib), dan de map
+# naast de header die gcc standaard vindt, dan DEP_LIBDIRS. Bij elke
+# bibliotheek in <x>/lib hoort de header uit <x>/include: die wordt naar een
+# eigen map gekopieerd en met -I meegegeven, zodat bv. een header uit
+# h:/extras (met _System) niet met een RPM-bibliotheek gemengd wordt.
+# "-lxxx" en BUILTIN (geen extra bibliotheek) worden letterlijk geprobeerd.
+# Met DEP_RUN=1 moet het programma ook starten en als laatste regel "OK..."
+# printen (dan valt een bibliotheek af waarvan de DLL niet in LIBPATH staat).
+# Print de gekozen kandidaat; de bijbehorende include-map staat daarna in
+# <bron zonder .c>.inc (leeg = standaard).
 dep_try_link() {
     _dt_src=$1; _dt_hdr=$2; shift 2
     _dt_pre=$(dep_header_prefix "$_dt_hdr")
-    _dt_log=${_dt_src%.c}.log
+    _dt_base=${_dt_src%.c}
+    _dt_log=$_dt_base.log
     _dt_tried=""
-    echo "header: ${_dt_pre:-?}/include/$_dt_hdr" > "$_dt_log"
-    echo "mappen: $_dt_pre/lib ${UNIXROOT:+$UNIXROOT/usr/lib} /@unixroot/usr/lib ${DEP_LIBDIRS:-}" >> "$_dt_log"
+    _dt_n=0
+    : > "$_dt_base.inc"
+    echo "standaard-header: ${_dt_pre:-?}/include/$_dt_hdr" > "$_dt_log"
+    echo "mappen: ${UNIXROOT:+$UNIXROOT/usr/lib} /@unixroot/usr/lib $_dt_pre/lib ${DEP_LIBDIRS:-}" >> "$_dt_log"
     for _dt_c in "$@"; do
         case $_dt_c in
             BUILTIN) _dt_try="" ;;
@@ -631,34 +641,61 @@ dep_try_link() {
         esac
         if [ "$_dt_c" = BUILTIN ] || [ -n "$_dt_try" ]; then
             echo "== $_dt_c" >> "$_dt_log"
-            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" $_dt_try >> "$_dt_log" 2>&1; then
+            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "$_dt_base.exe" "$_dt_src" $_dt_try >> "$_dt_log" 2>&1 \
+               && dep_run_ok; then
                 echo "$_dt_c"; return 0
             fi
             continue
         fi
-        for _dt_d in "$_dt_pre/lib" ${UNIXROOT:+"$UNIXROOT/usr/lib"} /@unixroot/usr/lib ${DEP_LIBDIRS:-}; do
+        for _dt_d in ${UNIXROOT:+"$UNIXROOT/usr/lib"} /@unixroot/usr/lib "$_dt_pre/lib" ${DEP_LIBDIRS:-}; do
           # kandidaat mag jokertekens bevatten, bv. *curl*_dll.a
           for _dt_f in $_dt_d/$_dt_c; do
             [ -f "$_dt_f" ] || continue
             case " $_dt_tried " in *" $_dt_f "*) continue ;; esac
             _dt_tried="$_dt_tried $_dt_f"
-            echo "== $_dt_f" >> "$_dt_log"
-            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_f" ${DEP_LIBS:-} >> "$_dt_log" 2>&1; then
-                if [ "${DEP_RUN:-0}" = 1 ]; then
-                    # ook echt uitvoeren: het programma moet OK printen
-                    _dt_out=$("${_dt_src%.c}.exe" 2>&1)
-                    echo "   uitvoer: $_dt_out" >> "$_dt_log"
-                    case $(printf '%s\n' "$_dt_out" | tail -n 1) in
-                        OK*) ;;
-                        *) continue ;;
-                    esac
-                fi
+            # bijbehorende header?
+            _dt_inc=
+            _dt_hroot=${_dt_d%/lib}/include
+            if [ "$_dt_hroot" != "$_dt_d/include" ] && [ -f "$_dt_hroot/$_dt_hdr" ]; then
+                _dt_n=$((_dt_n + 1))
+                _dt_inc=$_dt_base-inc$_dt_n
+                rm -rf "$_dt_inc"; mkdir -p "$_dt_inc"
+                case $_dt_hdr in
+                    */*) cp -r "$_dt_hroot/${_dt_hdr%%/*}" "$_dt_inc/" ;;
+                    *)   cp "$_dt_hroot/$_dt_hdr" "$_dt_inc/" ;;
+                esac
+                _dt_inc=$(cd "$_dt_inc" && pwd)
+            fi
+            if [ -n "$_dt_inc" ]; then _dt_hs="$_dt_hroot/$_dt_hdr"; else _dt_hs=standaard; fi
+            echo "== $_dt_f (header: $_dt_hs)" >> "$_dt_log"
+            if $CC_OS2 ${CFLAGS:-} ${_dt_inc:+-I$_dt_inc} ${LDFLAGS:-} -o "$_dt_base.exe" "$_dt_src" "$_dt_f" ${DEP_LIBS:-} >> "$_dt_log" 2>&1 \
+               && dep_run_ok; then
+                echo "$_dt_inc" > "$_dt_base.inc"
                 echo "$_dt_f"; return 0
             fi
           done
         done
     done
     return 0
+}
+
+# hulp voor dep_try_link: met DEP_RUN=1 het testprogramma starten
+dep_run_ok() {
+    [ "${DEP_RUN:-0}" = 1 ] || return 0
+    _dr_out=$("$_dt_base.exe" 2>&1)
+    echo "   uitvoer: $_dr_out" >> "$_dt_log"
+    case $(printf '%s\n' "$_dr_out" | tail -n 1) in
+        OK*) return 0 ;;
+    esac
+    return 1
+}
+
+# include-map voor CMake: de gekopieerde header of anders de standaard
+dep_inc_dir() {
+    _di=$(cat "$1.inc" 2>/dev/null)
+    if [ -n "$_di" ]; then echo "$_di"; return; fi
+    _di=$(dep_header_prefix "$2")
+    [ -n "$_di" ] && echo "$_di/include"
 }
 
 step_clamav_c() {
@@ -686,19 +723,19 @@ step_clamav_c() {
     _t=$CLAMAV_BUILD/os2-deptest
     mkdir -p "$_t"
     say "bibliotheken voor bzip2, iconv en curl zoeken (testlink)"
-    printf '#include <bzlib.h>\nint main(void){bz_stream s; s.bzalloc=0; s.bzfree=0; s.opaque=0;\nreturn BZ2_bzDecompressInit(&s,0,0) + BZ2_bzDecompress(&s) + BZ2_bzDecompressEnd(&s);}\n' > "$_t/bz.c"
-    _lib=$(dep_try_link "$_t/bz.c" bzlib.h \
+    printf '#include <stdio.h>\n#include <bzlib.h>\nint main(void){bz_stream s; s.bzalloc=0; s.bzfree=0; s.opaque=0;\nif (BZ2_bzDecompressInit(&s,0,0) != BZ_OK) return 1; BZ2_bzDecompressEnd(&s);\nprintf("OK %%s\\n", BZ2_bzlibVersion()); return 0;}\n' > "$_t/bz.c"
+    _lib=$(DEP_RUN=1 dep_try_link "$_t/bz.c" bzlib.h \
         libbz2_dll.a bz2_dll.a libbz2.a bz2.a bz2.lib libbz2.lib bz2.dll -lbz2)
     if [ -n "$_lib" ]; then
         echo "    bzip2: $_lib"
         _deps="$_deps -DBZIP2_LIBRARY_RELEASE=$_lib"
-        _pre=$(dep_header_prefix bzlib.h)
-        [ -n "$_pre" ] && _deps="$_deps -DBZIP2_INCLUDE_DIR=$_pre/include"
+        _pre=$(dep_inc_dir "$_t/bz" bzlib.h)
+        [ -n "$_pre" ] && _deps="$_deps -DBZIP2_INCLUDE_DIR=$_pre"
     else
-        warn "bzip2: geen werkende bibliotheek gevonden (zie $_t/*.log)"
+        warn "bzip2: geen bibliotheek gevonden die start (zie $_t/bz.log)"
     fi
-    printf '#include <iconv.h>\nint main(void){iconv_t c=iconv_open("UTF-8","ISO-8859-1");\nchar *i=0,*o=0; size_t a=0,b=0; iconv(c,&i,&a,&o,&b); return iconv_close(c);}\n' > "$_t/ic.c"
-    _lib=$(dep_try_link "$_t/ic.c" iconv.h \
+    printf '#include <stdio.h>\n#include <iconv.h>\nint main(void){iconv_t c=iconv_open("UTF-8","ISO-8859-1");\nif (c == (iconv_t)-1) return 1; iconv_close(c); printf("OK\\n"); return 0;}\n' > "$_t/ic.c"
+    _lib=$(DEP_RUN=1 dep_try_link "$_t/ic.c" iconv.h \
         iconv_dll.a libiconv_dll.a iconv.a libiconv.a libiconv.lib iconv.lib -liconv BUILTIN)
     if [ "$_lib" = BUILTIN ]; then
         echo "    iconv: in de C-bibliotheek"
@@ -706,10 +743,10 @@ step_clamav_c() {
     elif [ -n "$_lib" ]; then
         echo "    iconv: $_lib"
         _deps="$_deps -DIconv_IS_BUILT_IN=FALSE -DIconv_LIBRARY=$_lib"
-        _pre=$(dep_header_prefix iconv.h)
-        [ -n "$_pre" ] && _deps="$_deps -DIconv_INCLUDE_DIR=$_pre/include"
+        _pre=$(dep_inc_dir "$_t/ic" iconv.h)
+        [ -n "$_pre" ] && _deps="$_deps -DIconv_INCLUDE_DIR=$_pre"
     else
-        warn "iconv: geen werkende bibliotheek gevonden (zie $_t/*.log)"
+        warn "iconv: geen bibliotheek gevonden die start (zie $_t/ic.log)"
     fi
 
     # curl: niet alleen linken maar ook echt een (file://) download doen.
@@ -761,8 +798,8 @@ EOF_CU
     if [ -n "$_lib" ]; then
         echo "    curl: $_lib ($(tail -n 1 "$_t/cu.log" | sed 's/^ *uitvoer: //'))"
         _deps="$_deps -DCURL_NO_CURL_CMAKE=ON -DCURL_LIBRARY=$_lib -DCURL_LIBRARY_RELEASE=$_lib"
-        _pre=$(dep_header_prefix curl/curl.h)
-        [ -n "$_pre" ] && _deps="$_deps -DCURL_INCLUDE_DIR=$_pre/include"
+        _pre=$(dep_inc_dir "$_t/cu" curl/curl.h)
+        [ -n "$_pre" ] && _deps="$_deps -DCURL_INCLUDE_DIR=$_pre"
     else
         warn "curl: geen bibliotheek gevonden die een download doet (zie $_t/cu.log)"
     fi
