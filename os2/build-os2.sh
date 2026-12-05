@@ -48,7 +48,7 @@
 
 set -u
 
-KIT_VERSION=v033
+KIT_VERSION=v034
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -642,8 +642,8 @@ dep_try_link() {
                     # ook echt uitvoeren: het programma moet OK printen
                     _dt_out=$("${_dt_src%.c}.exe" 2>&1)
                     echo "   uitvoer: $_dt_out" >> "$_dt_log"
-                    case $_dt_out in
-                        *OK*) ;;
+                    case $(printf '%s\n' "$_dt_out" | tail -n 1) in
+                        OK*) ;;
                         *) continue ;;
                     esac
                 fi
@@ -709,28 +709,45 @@ step_clamav_c() {
     # curl: niet alleen linken maar ook echt een (file://) download doen.
     # Een curl 8.x-build waarvan de interne wachtlus op OS/2 niet werkt, geeft
     # bij elke download fout 43 ("bad argument"); die wordt zo overgeslagen.
+    # Meerdere URL-vormen (curl 7.x en 8.x lezen file:///E:/... verschillend)
+    # plus een verbinding naar 127.0.0.1:1. Die laatste loopt door dezelfde
+    # wachtlus als een echte download; "connection refused" (7) is dan goed.
     _abs_t=$(cd "$_t" && pwd)
     echo "curl-test" > "$_abs_t/cu.txt"
     case $_abs_t in
-        /*) _cu_url="file://$_abs_t/cu.txt" ;;
-        *)  _cu_url="file:///$_abs_t/cu.txt" ;;   # E:/... op OS/2
+        /*) _cu_u1="file://$_abs_t/cu.txt"; _cu_u2="file://localhost$_abs_t/cu.txt"
+            _cu_u3="$_cu_u1" ;;
+        *)  _cu_u1="file:///$_abs_t/cu.txt"; _cu_u2="file://localhost/$_abs_t/cu.txt"
+            _cu_u3="file://${_abs_t#?:}/cu.txt" ;;   # zonder stationsletter
     esac
     cat > "$_t/cu.c" <<EOF_CU
 #include <stdio.h>
 #include <curl/curl.h>
 static size_t wr(char *p, size_t s, size_t n, void *u) { (void)p; (void)u; return s * n; }
+static int probeer(const char *url, int netwerk)
+{
+    CURL *c; CURLcode r; int ok;
+    c = curl_easy_init();
+    if (!c) { printf("FOUT init\n"); return 0; }
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, wr);
+    curl_easy_setopt(c, CURLOPT_NOPROXY, "*");
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
+    r = curl_easy_perform(c);
+    ok = (r == CURLE_OK) || (netwerk && r == CURLE_COULDNT_CONNECT);
+    printf("    %s: %d %s\n", url, (int)r, curl_easy_strerror(r));
+    curl_easy_cleanup(c);
+    return ok;
+}
 int main(void)
 {
-    CURL *c; CURLcode r;
+    int bestand, netwerk;
     curl_global_init(CURL_GLOBAL_ALL);
-    c = curl_easy_init();
-    if (!c) { printf("FOUT init\n"); return 1; }
-    curl_easy_setopt(c, CURLOPT_URL, "$_cu_url");
-    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, wr);
-    r = curl_easy_perform(c);
-    printf("%s %d %s (%s)\n", r == CURLE_OK ? "OK" : "FOUT", (int)r, curl_easy_strerror(r), curl_version());
-    curl_easy_cleanup(c);
-    return r != CURLE_OK;
+    bestand = probeer("$_cu_u1", 0) || probeer("$_cu_u2", 0) || probeer("$_cu_u3", 0);
+    netwerk = probeer("http://127.0.0.1:1/", 1);
+    printf("%s bestand=%d netwerk=%d (%s)\n", (bestand && netwerk) ? "OK" : "FOUT",
+           bestand, netwerk, curl_version());
+    return !(bestand && netwerk);
 }
 EOF_CU
     _lib=$(DEP_RUN=1 dep_try_link "$_t/cu.c" curl/curl.h \

@@ -177,6 +177,12 @@ clamav-build\ (statisch, geen DLL's) met de kant-en-klare
 libclamav_rust.a (-DCLAMAV_RUST_PREBUILT). Daarna scant clamscan een
 EICAR-bestand en een PNG met een fuzzy-hash-handtekening (die loopt via
 de Rust-code). Installeren: ninja -C clamav-build install.
+
+libcurl (kit v034): het script kiest alleen een libcurl die echt werkt.
+Een testprogramma leest een lokaal bestand via file:// (drie URL-vormen)
+en maakt een verbinding naar 127.0.0.1:1 ("connection refused" is goed).
+curl 8.7.1 uit h:\extras geeft daar fout 43 en wordt overgeslagen. Zie
+clamav-build\os2-deptest\cu.log. Andere map: set DEP_LIBDIRS=c:/usr/lib
 Vindt CMake een bibliotheek niet: zet CLAMAV_CMAKE_EXTRA, bv.
    set CLAMAV_CMAKE_EXTRA=-DJSONC_INCLUDE_DIR=h:/usr/include/json-c
 
