@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v038
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v039
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -54,7 +54,7 @@
 
 set -u
 
-KIT_VERSION=v038
+KIT_VERSION=v039
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -971,32 +971,44 @@ EOF_CC
 }
 
 # --- clamav-package: verspreidbaar zip-pakket met install.cmd ----------------
-# zoek een DLL (naam zonder .DLL) in de LIBPATH-mappen; print het pad
+# zoek een DLL (naam zonder .DLL) in de LIBPATH-mappen; print het pad met de
+# echte schrijfwijze van de bestandsnaam (OS/2 vindt ook LIBCN0.DLL als het
+# bestand libcn0.dll heet, maar rpm -qf vergelijkt hoofdlettergevoelig)
 pkg_find_dll() {
     _fd_old=$IFS; IFS=';'
     for _fd_d in $PKG_LIBPATH; do
         IFS=$_fd_old
-        [ -n "$_fd_d" ] || continue
-        for _fd_n in "$1.DLL" "$1.dll" "$(echo "$1" | tr 'A-Z' 'a-z').dll"; do
-            [ -f "$_fd_d/$_fd_n" ] && { echo "$_fd_d/$_fd_n"; return 0; }
-        done
+        if [ -n "$_fd_d" ] && [ -d "$_fd_d" ]; then
+            _fd_n=$(ls "$_fd_d" 2>/dev/null | tr -d '\r' | grep -ix "$1\.dll" | head -n 1)
+            if [ -n "$_fd_n" ] && [ -f "$_fd_d/$_fd_n" ]; then
+                echo "$_fd_d/$_fd_n"; return 0
+            fi
+        fi
         IFS=';'
     done
     IFS=$_fd_old
     return 1
 }
 
-# naam van het RPM-pakket waar een bestand bij hoort (leeg als geen)
+# naam van het RPM-pakket waar een bestand bij hoort (leeg als geen).
+# Probeert het pad zoals gevonden, met kleine letters, en als /@unixroot-pad.
 pkg_rpm_owner() {
-    command -v rpm >/dev/null 2>&1 || return 0
-    _ro_p=$1
-    for _ro_try in "$_ro_p" \
-        "$(echo "$_ro_p" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")"; do
-        _ro_n=$(rpm -qf --qf '%{NAME}\n' "$_ro_try" 2>/dev/null | head -n 1)
-        case $_ro_n in
-            ""|*"not owned"*|*"No such"*|*"niet"*|*" "*) ;;
-            *) echo "$_ro_n"; return 0 ;;
-        esac
+    [ -n "$PKG_RPM" ] || return 0
+    _ro_p=$(echo "$1" | tr '\\' '/')
+    _ro_dir=${_ro_p%/*}; _ro_f=${_ro_p##*/}
+    _ro_lc=$_ro_dir/$(echo "$_ro_f" | tr 'A-Z' 'a-z')
+    for _ro_try in "$_ro_p" "$_ro_lc"; do
+        for _ro_v in "$_ro_try" \
+            "$(echo "$_ro_try" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")" \
+            "$(echo "$_ro_try" | sed "s|^[A-Za-z]:/usr/|/@unixroot/usr/|")" \
+            "$(echo "$_ro_try" | sed "s|^[A-Za-z]:/|/|")"; do
+            _ro_n=$("$PKG_RPM" -qf --qf '%{NAME}\n' "$_ro_v" 2>&1 | tr -d '\r' | head -n 1)
+            echo "      rpm -qf $_ro_v -> $_ro_n" >> "$LOGDIR/clamav-package-dlls.log"
+            case $_ro_n in
+                ""|*" "*|*:*) ;;
+                *) echo "$_ro_n"; return 0 ;;
+            esac
+        done
     done
     return 0
 }
@@ -1046,8 +1058,14 @@ step_clamav_package() {
         | tr '\\' '/' | tr ' ' ';')
     echo "    zoekpad: $PKG_LIBPATH" > "$LOGDIR/clamav-package-dlls.log"
 
+    PKG_RPM=$(command -v rpm 2>/dev/null)
+    if [ -n "$PKG_RPM" ]; then
+        echo "    rpm: $PKG_RPM" >> "$LOGDIR/clamav-package-dlls.log"
+    else
+        warn "rpm niet gevonden: alle DLL's zouden meegeleverd worden"
+    fi
     : > "$_pkgdir/rpm.txt"
-    _todo=$("$_lxi" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe 2>>"$LOGDIR/clamav-package-dlls.log" | cut -f2 | sort -u)
+    _todo=$("$_lxi" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe 2>>"$LOGDIR/clamav-package-dlls.log" | tr -d '\r' | cut -f2 | sort -u)
     _seen=" "; _bundled=; _missing=
     while [ -n "$_todo" ]; do
         _next=
@@ -1076,12 +1094,12 @@ step_clamav_package() {
                 mkdir -p "$_stage/dll"
                 cp "$_p" "$_stage/dll/" || die "kopieren van $_p mislukt"
                 _bundled="$_bundled $_d"
-                _next="$_next $("$_lxi" "$_p" 2>/dev/null | cut -f2 | tr '\n' ' ')"
+                _next="$_next $("$_lxi" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\n' ' ')"
             fi
         done
         _todo=$_next
     done
-    sed 's/^/  /' "$LOGDIR/clamav-package-dlls.log" | grep -v zoekpad
+    sed 's/^/  /' "$LOGDIR/clamav-package-dlls.log" | grep -v "zoekpad\|rpm -qf\|    rpm:"
 
     _pkgs=$(cut -d' ' -f2 "$_pkgdir/rpm.txt" | sort -u | tr '\n' ' ' | sed 's/ *$//')
     _yum="yum install $_pkgs"
