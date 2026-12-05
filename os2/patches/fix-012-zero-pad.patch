@@ -1,0 +1,21 @@
+--- a/src/expand/format_args.cpp
++++ b/src/expand/format_args.cpp
+@@ -346,7 +346,8 @@
+ 
+                     if( *s == '0' && s[1] != '$' ) {    // Special case `0$` to be an argument index, instead of zero pad
+                         args.zero_pad = true;
+-                        args.align_char = '0';
++                        // NOTE: the fill character is not changed; `core::fmt` uses the
++                        // SignAwareZeroPad flag (so `{:#06x}` gives `0x0001`, not `0000x1`)
+                         s ++;
+                     }
+                     else {
+@@ -858,6 +859,8 @@
+                         }
+                         if(frag.args.alternate)
+                             flags |= 1 << Flag::Alternate;
++                        if(frag.args.zero_pad)
++                            flags |= 1 << Flag::SignAwareZeroPad;
+                         switch(frag.args.debug_ty)
+                         {
+                         case FmtArgs::Debug::Normal:    break;

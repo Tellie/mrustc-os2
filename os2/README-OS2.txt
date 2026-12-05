@@ -196,6 +196,29 @@ Daarna (kit v031):
 Logs: os2\logs\clamav-freshclam.log, clamav-db-scan.log, clamd.log,
 clamdscan.log, clamdscan-stream.log.
 
+Pakket voor anderen (kit v036): stap "clamav-package"
+   os2\build-os2.cmd clamav-package
+Maakt clamav-1.4.7-os2-r1.zip (revisie: set PKG_REV=2) met bin\, sbin\,
+etc\*.sample, doc\ (licenties), install.cmd (REXX), README.txt (Engels),
+LEESMIJ.txt en REQUIREMENTS.txt. Het script leest met lximports (in
+os2\support\) welke DLL's de programma's gebruiken, zoekt ze in LIBPATH
+(uit CONFIG.SYS), BEGINLIBPATH en \usr\lib, en vraagt met "rpm -qf" bij
+welk RPM-pakket ze horen. Daaruit komt de yum-regel in REQUIREMENTS.txt.
+DLL's zonder RPM (bv. uit h:\extras) gaan mee in dll\ (met een
+waarschuwing); install.cmd zet dan BEGINLIBPATH in clamav-env.cmd.
+Log: os2\logs\clamav-package-dlls.log.
+
+Sinds kit v036 zoekt ClamAV op OS/2 zijn mappen vanaf het programma:
+<map>\bin\clamscan.exe -> <map>\etc en <map>\share\clamav (sbin\ telt
+ook). CLAMAV_CONFDIR / CLAMAV_DATADIR gaan voor. Zo werkt het pakket in
+elke map (patch clamav-1.4.7-os2-c-fix5.patch, die ook de melding
+"cli_rmdirs: Can't locate ..." na freshclam weghaalt).
+
+Alles opnieuw met de nieuwe mrustc (fix-012: {:#06x} gaf "0000x1") en
+libstd met SSE2 (fix-011), daarna clamav t/m clamav-package:
+   os2\build-os2.cmd rebuild
+Alleen de ClamAV-stappen achter elkaar: os2\build-os2.cmd clamav-all
+
 Wat de C-patch doet (gebaseerd op Paul Smedley's port van 0.103.10):
 - CMake: optie CLAMAV_RUST_PREBUILT (geen cargo nodig), C_OS2.
 - mpool: DosAllocMem met OBJ_ANY (hoog geheugen) i.p.v. mmap.

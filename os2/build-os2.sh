@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v033
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v036
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -26,6 +26,11 @@
 #                 statisch gelinkt met libclamav_rust.a; test met EICAR (na "clamav")
 #      clamav-db  installeren, echte virusdatabase met freshclam, scannen (na "clamav-c")
 #      clamav-clamd  clamd starten, testen met clamdscan (ook --stream), stoppen
+#      clamav-package  verspreidbaar zip-pakket clamav-<versie>-os2-r<N>.zip met
+#                 install.cmd, README.txt en REQUIREMENTS.txt (DLL's -> RPM's)
+#      clamav-all clamav t/m clamav-package achter elkaar
+#      rebuild    na een nieuwe kit: mrustc opnieuw, uitvoermap wissen, core/alloc/
+#                 std en daarna clamav-all (duurt lang)
 #      clean      verwijder de uitvoermap (output-os2-<versie>), bv. na een
 #                 nieuwe mrustc.exe, zodat libcore opnieuw gegenereerd wordt
 #      all        alles hierboven achter elkaar
@@ -41,6 +46,7 @@
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
+#      PKG_REV         revisienummer van het pakket (standaard 1)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 #      DEP_LIBDIRS     extra mappen waarin clamav-c bzip2/iconv/curl zoekt,
 #                      bv. "c:/usr/lib" (naast de header-map en %UNIXROOT%/usr/lib)
@@ -48,7 +54,7 @@
 
 set -u
 
-KIT_VERSION=v035
+KIT_VERSION=v036
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -927,6 +933,161 @@ EOF_CC
     fi
 }
 
+# --- clamav-package: verspreidbaar zip-pakket met install.cmd ----------------
+# zoek een DLL (naam zonder .DLL) in de LIBPATH-mappen; print het pad
+pkg_find_dll() {
+    _fd_old=$IFS; IFS=';'
+    for _fd_d in $PKG_LIBPATH; do
+        IFS=$_fd_old
+        [ -n "$_fd_d" ] || continue
+        for _fd_n in "$1.DLL" "$1.dll" "$(echo "$1" | tr 'A-Z' 'a-z').dll"; do
+            [ -f "$_fd_d/$_fd_n" ] && { echo "$_fd_d/$_fd_n"; return 0; }
+        done
+        IFS=';'
+    done
+    IFS=$_fd_old
+    return 1
+}
+
+# naam van het RPM-pakket waar een bestand bij hoort (leeg als geen)
+pkg_rpm_owner() {
+    command -v rpm >/dev/null 2>&1 || return 0
+    _ro_p=$1
+    for _ro_try in "$_ro_p" \
+        "$(echo "$_ro_p" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")"; do
+        _ro_n=$(rpm -qf --qf '%{NAME}\n' "$_ro_try" 2>/dev/null | head -n 1)
+        case $_ro_n in
+            ""|*"not owned"*|*"No such"*|*"niet"*|*" "*) ;;
+            *) echo "$_ro_n"; return 0 ;;
+        esac
+    done
+    return 0
+}
+
+step_clamav_package() {
+    need_root
+    _bin=$CLAMAV_PREFIX/bin
+    [ -f "$_bin/clamscan.exe" ] || die "eerst: clamav-db (installeert ClamAV)"
+    command -v zip >/dev/null 2>&1 || die "zip niet gevonden (yum install zip)"
+
+    _name=clamav-$CLAMAV_VERSION-os2-r${PKG_REV:-1}
+    _pkgdir=$ROOT/clamav-package
+    _stage=$_pkgdir/$_name
+    say "pakket $_name samenstellen in $_stage"
+    rm -rf "$_pkgdir"
+    mkdir -p "$_stage/bin" "$_stage/sbin" "$_stage/etc" "$_stage/share/clamav" \
+             "$_stage/doc" "$_stage/tmp" || die "kan $_stage niet maken"
+
+    cp "$_bin"/*.exe "$_stage/bin/" || die "kopieren van $_bin mislukt"
+    if ls "$CLAMAV_PREFIX"/sbin/*.exe >/dev/null 2>&1; then
+        cp "$CLAMAV_PREFIX"/sbin/*.exe "$_stage/sbin/"
+    else
+        mv "$_stage/bin/clamd.exe" "$_stage/sbin/" 2>/dev/null
+    fi
+    cp "$CLAMAV_PREFIX"/etc/*.sample "$_stage/etc/" 2>/dev/null \
+        || cp "$CLAMAVSRC"/etc/*.conf.sample "$_stage/etc/" 2>/dev/null
+    cp "$CLAMAVSRC/COPYING.txt" "$CLAMAVSRC"/COPYING/* "$_stage/doc/" 2>/dev/null
+    cp "$CLAMAVSRC/NEWS.md" "$_stage/doc/" 2>/dev/null
+    ls "$_stage/bin" "$_stage/sbin" | sed 's/^/    /'
+
+    # --- DLL-afhankelijkheden -------------------------------------------------
+    say "DLL-afhankelijkheden bepalen"
+    _lxi=$_pkgdir/lximports.exe
+    $CC_OS2 -O2 -o "$_lxi" "$KIT_DIR/support/lximports.c" > "$LOGDIR/lximports.log" 2>&1 \
+        || { cat "$LOGDIR/lximports.log"; die "lximports bouwen mislukt"; }
+
+    # zoekpad: BEGINLIBPATH, LIBPATH uit CONFIG.SYS, ENDLIBPATH, unixroot
+    _boot=
+    for _v in "${OS2_SHELL:-}" "${COMSPEC:-}" "${SYSTEM_INI:-}"; do
+        case $_v in [A-Za-z]:*) _boot=$(echo "$_v" | cut -c1-2); break ;; esac
+    done
+    _lp=
+    if [ -n "$_boot" ] && [ -f "$_boot/CONFIG.SYS" ]; then
+        _lp=$(tr -d '\r' < "$_boot/CONFIG.SYS" | sed -n 's/^[Ll][Ii][Bb][Pp][Aa][Tt][Hh][ ]*=[ ]*//p' | tail -n 1)
+    fi
+    PKG_LIBPATH=$(echo "${BEGINLIBPATH:-};$_lp;${ENDLIBPATH:-};${UNIXROOT:+$UNIXROOT/usr/lib};/@unixroot/usr/lib;${DEP_LIBDIRS:-}" \
+        | tr '\\' '/' | tr ' ' ';')
+    echo "    zoekpad: $PKG_LIBPATH" > "$LOGDIR/clamav-package-dlls.log"
+
+    : > "$_pkgdir/rpm.txt"
+    _todo=$("$_lxi" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe 2>>"$LOGDIR/clamav-package-dlls.log" | cut -f2 | sort -u)
+    _seen=" "; _bundled=; _missing=
+    while [ -n "$_todo" ]; do
+        _next=
+        for _d in $_todo; do
+            case "$_seen" in *" $_d "*) continue ;; esac
+            _seen="$_seen$_d "
+            case $_d in
+                DOSCALLS|DOSCALL1|KBDCALLS|VIOCALLS|MOUCALLS|MSG|NLS|SESMGR|QUECALLS|PMWIN|PMGPI|PMSHAPI|SO32DLL|TCP32DLL|TCPIP32)
+                    echo "    $_d: systeem" >> "$LOGDIR/clamav-package-dlls.log"; continue ;;
+            esac
+            _p=$(pkg_find_dll "$_d")
+            if [ -z "$_p" ]; then
+                echo "    $_d: NIET GEVONDEN" >> "$LOGDIR/clamav-package-dlls.log"
+                _missing="$_missing $_d"; continue
+            fi
+            case $(echo "$_p" | tr 'a-z' 'A-Z') in
+                */OS2/DLL/*|*/OS2/*|*/MPTN/DLL/*|*/IBMCOM/*|*/ECS/DLL/*|*/TCPIP/DLL/*)
+                    echo "    $_d: systeem ($_p)" >> "$LOGDIR/clamav-package-dlls.log"; continue ;;
+            esac
+            _rpm=$(pkg_rpm_owner "$_p")
+            if [ -n "$_rpm" ]; then
+                echo "    $_d: RPM $_rpm ($_p)" >> "$LOGDIR/clamav-package-dlls.log"
+                echo "$_d $_rpm" >> "$_pkgdir/rpm.txt"
+            else
+                echo "    $_d: meegeleverd ($_p)" >> "$LOGDIR/clamav-package-dlls.log"
+                mkdir -p "$_stage/dll"
+                cp "$_p" "$_stage/dll/" || die "kopieren van $_p mislukt"
+                _bundled="$_bundled $_d"
+                _next="$_next $("$_lxi" "$_p" 2>/dev/null | cut -f2 | tr '\n' ' ')"
+            fi
+        done
+        _todo=$_next
+    done
+    sed 's/^/  /' "$LOGDIR/clamav-package-dlls.log" | grep -v zoekpad
+
+    _pkgs=$(cut -d' ' -f2 "$_pkgdir/rpm.txt" | sort -u | tr '\n' ' ' | sed 's/ *$//')
+    _yum="yum install $_pkgs"
+    [ -n "$_pkgs" ] || _yum="(no extra packages needed)"
+    {
+        echo "ClamAV $CLAMAV_VERSION for OS/2 - required packages"
+        echo "==================================================="
+        echo ""
+        echo "Install with:"
+        echo "    $_yum"
+        echo ""
+        echo "DLL            RPM package"
+        sort -u "$_pkgdir/rpm.txt" | awk '{ printf "%-14s %s\n", $1, $2 }'
+        if [ -n "$_bundled" ]; then
+            echo ""
+            echo "Included in dll\\ (no RPM package found on the build system):"
+            for _d in $_bundled; do echo "    $_d.DLL"; done
+        fi
+    } > "$_stage/REQUIREMENTS.txt"
+    [ -n "$_bundled" ] && warn "meegeleverd in dll\\ (geen RPM gevonden):$_bundled"
+    [ -n "$_missing" ] && warn "niet gevonden (controleer zelf):$_missing"
+
+    # --- teksten en install.cmd ---------------------------------------------------
+    _date=$(date +%Y-%m-%d)
+    for _f in install.cmd README.txt LEESMIJ.txt; do
+        sed -e "s|@CLAMAV_VERSION@|$CLAMAV_VERSION|g" -e "s|@PKG_NAME@|$_name|g" \
+            -e "s|@KIT_VERSION@|$KIT_VERSION|g" -e "s|@BUILD_DATE@|$_date|g" \
+            -e "s|@YUM_LINE@|$_yum|g" \
+            "$KIT_DIR/clamav/package/$_f" > "$_stage/$_f" || die "$_f ontbreekt in de kit"
+    done
+    # OS/2-tekstbestanden met CRLF
+    for _f in "$_stage"/*.txt "$_stage"/install.cmd; do
+        tr -d '\r' < "$_f" | sed 's/$/\r/' > "$_f.tmp" && mv "$_f.tmp" "$_f"
+    done
+    rmdir "$_stage/tmp" "$_stage/share/clamav" "$_stage/share" 2>/dev/null
+
+    _zip=$ROOT/$_name.zip
+    rm -f "$_zip"
+    ( cd "$_pkgdir" && zip -r -9 -q "$_zip" "$_name" ) || die "zip maken mislukt"
+    say "GELUKT - pakket: $_zip ($(du -k "$_zip" | cut -f1) KB)"
+    echo "    testen: pak het uit in een lege map en start install.cmd"
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
 [ $# -ge 1 ] || { sed -n '2,50p' "$0"; exit 1; }
 case "$1" in
@@ -944,6 +1105,15 @@ case "$1" in
     clamav-c)  step_clamav_c ;;
     clamav-db) step_clamav_db ;;
     clamav-clamd) step_clamav_clamd ;;
+    clamav-package) step_clamav_package ;;
+    clamav-all) step_clamav && step_clamav_c && step_clamav_db && step_clamav_clamd \
+                   && step_clamav_package ;;
+    rebuild)   say "alles opnieuw: mrustc, std (SSE2) en ClamAV"
+               step_patch && step_mrustc && step_minicargo \
+                   && { say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; } \
+                   && step_core && step_alloc && step_std \
+                   && step_clamav && step_clamav_c && step_clamav_db \
+                   && step_clamav_clamd && step_clamav_package ;;
     clean)     say "verwijderen: $OUTDIR"; rm -rf "$OUTDIR"; say "klaar" ;;
     all)       step_check && step_patch && step_mrustc && step_minicargo \
                    && step_rustsrc && step_core && step_hello && step_alloc && step_std ;;

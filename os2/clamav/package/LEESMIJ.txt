@@ -1,0 +1,29 @@
+ClamAV @CLAMAV_VERSION@ voor OS/2 en ArcaOS  (pakket @PKG_NAME@)
+==================================================================
+
+ClamAV is een open-source virusscanner. Dit is een eigen OS/2-build van de
+huidige LTS-versie, inclusief het Rust-deel (gecompileerd met mrustc).
+
+Installeren
+-----------
+1. Installeer de benodigde pakketten (zie REQUIREMENTS.txt), bv.:
+       @YUM_LINE@
+2. Pak dit zip-bestand uit en start in een CMD.EXE-venster:
+       install.cmd
+   Het script vraagt een doelmap (Enter = bestanden laten staan waar ze
+   zijn), schrijft etc\freshclam.conf en etc\clamd.conf (bestaande bestanden
+   blijven staan), maakt clamav-env.cmd en clamd-start.cmd, test of de
+   programma's starten en biedt aan de virusdatabase te downloaden.
+
+ClamAV vindt zijn mappen vanaf het programma: etc\ voor de configuratie en
+share\clamav\ voor de database. CLAMAV_CONFDIR en CLAMAV_DATADIR gaan voor.
+
+Gebruik
+-------
+    <ClamAV>\clamav-env.cmd      (zet PATH, eenmaal per CMD.EXE-venster)
+    freshclam                    database bijwerken
+    clamscan -r C:\HOME          map scannen
+    clamd-start                  daemon starten (geminimaliseerde sessie)
+    clamdscan C:\HOME            scannen via clamd
+
+Zie README.txt (Engels) voor meer informatie, licenties en broncode.

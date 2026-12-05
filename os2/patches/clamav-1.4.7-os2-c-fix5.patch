@@ -1,0 +1,159 @@
+--- a/libclamav/others.c
++++ b/libclamav/others.c
+@@ -1663,6 +1663,11 @@
+     char err[128];
+ 
+     if (CLAMSTAT(dirname, &statb) < 0) {
++#ifdef __OS2__
++        /* zoals op Unix: een map die al weg is, is geen fout */
++        if (errno == ENOENT)
++            return 0;
++#endif
+         cli_warnmsg("cli_rmdirs: Can't locate %s: %s\n", dirname, cli_strerror(errno, err, sizeof(err)));
+         return -1;
+     }
+--- a/libclamav/others.h
++++ b/libclamav/others.h
+@@ -1025,6 +1025,12 @@
+ char *cli_safer_strdup(const char *s);
+ 
+ int cli_rmdirs(const char *dirname);
++
++#ifdef __OS2__
++/* OS/2: database- (conf == 0) of configuratiemap (conf != 0), afgeleid
++ * van de plaats van het programma; zie readdb.c */
++const char *cli_os2_dir(int conf);
++#endif
+ char *cli_hashstream(FILE *fs, unsigned char *digcpy, int type);
+ char *cli_hashfile(const char *filename, int type);
+ 
+--- a/libclamav/readdb.c
++++ b/libclamav/readdb.c
+@@ -5338,6 +5338,52 @@
+     return ret;
+ }
+ 
++#ifdef __OS2__
++/*
++ * OS/2: ClamAV moet overal geinstalleerd kunnen worden. De mappen worden
++ * afgeleid van de plaats van het programma:
++ *     <map>\bin\clamscan.exe  ->  <map>\etc  en  <map>\share\clamav
++ * (sbin\ telt ook; staat het programma niet in bin\ of sbin\, dan is
++ * <map> de programmamap zelf). CLAMAV_CONFDIR en CLAMAV_DATADIR gaan voor.
++ */
++static int os2_root(char *buf, size_t len)
++{
++    char *p;
++
++    if (_execname(buf, len) != 0)
++        return 0;
++    for (p = buf; *p; p++)
++        if (*p == '\\')
++            *p = '/';
++    if (!(p = strrchr(buf, '/')))
++        return 0;
++    *p = '\0';
++    if ((p = strrchr(buf, '/')) && (!stricmp(p + 1, "bin") || !stricmp(p + 1, "sbin")))
++        *p = '\0';
++    return buf[0] != '\0';
++}
++
++const char *cli_os2_dir(int conf)
++{
++    static char ddir[1024], cdir[1024];
++    char *d = conf ? cdir : ddir;
++    const char *e;
++
++    if (d[0])
++        return d;
++    e = getenv(conf ? "CLAMAV_CONFDIR" : "CLAMAV_DATADIR");
++    if (e && e[0]) {
++        strncpy(d, e, sizeof(ddir) - 1);
++    } else if (os2_root(d, sizeof(ddir) - 16)) {
++        strcat(d, conf ? "/etc" : "/share/clamav");
++    } else {
++        strncpy(d, conf ? CONFDIR : DATADIR, sizeof(ddir) - 1);
++    }
++    d[sizeof(ddir) - 1] = '\0';
++    return d;
++}
++#endif
++
+ const char *cl_retdbdir(void)
+ {
+ #ifdef _WIN32
+@@ -5363,6 +5409,8 @@
+     DATABASE_DIRECTORY[sizeof(DATABASE_DIRECTORY) - 1] = '\0';
+ 
+     return (const char *)DATABASE_DIRECTORY;
++#elif defined(__OS2__)
++    return cli_os2_dir(0);
+ #else
+     return DATADIR;
+ #endif
+--- a/common/optparser.c
++++ b/common/optparser.c
+@@ -71,9 +71,13 @@
+ #define FLAG_HIDDEN   4 /* don't print in clamconf --generate-config */
+ #define FLAG_REG_CASE 8 /* case-sensitive regex matching */
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
+ static bool is_initialized = false;
+ 
++#ifdef __OS2__
++#define BACKUP_DATADIR "."
++#define BACKUP_CONFDIR "."
++#endif
+ #ifndef BACKUP_DATADIR
+ #define BACKUP_DATADIR "C:\\ClamAV\\database"
+ #endif
+@@ -709,6 +713,17 @@
+         snprintf(_CONFDIR_MILTER, sizeof(_CONFDIR_MILTER), "%s\\%s", _CONFDIR, "clamav-milter.conf");
+     }
+ }
++#elif defined(__OS2__)
++void fix_paths(void)
++{
++    strncpy(_DATADIR, cli_os2_dir(0), sizeof(_DATADIR) - 1);
++    strncpy(_CONFDIR, cli_os2_dir(1), sizeof(_CONFDIR) - 1);
++    _DATADIR[sizeof(_DATADIR) - 1] = '\0';
++    _CONFDIR[sizeof(_CONFDIR) - 1] = '\0';
++    snprintf(_CONFDIR_CLAMD, sizeof(_CONFDIR_CLAMD), "%s/%s", _CONFDIR, "clamd.conf");
++    snprintf(_CONFDIR_FRESHCLAM, sizeof(_CONFDIR_FRESHCLAM), "%s/%s", _CONFDIR, "freshclam.conf");
++    snprintf(_CONFDIR_MILTER, sizeof(_CONFDIR_MILTER), "%s/%s", _CONFDIR, "clamav-milter.conf");
++}
+ #endif
+ 
+ const struct optstruct *optget(const struct optstruct *opts, const char *name)
+@@ -932,7 +947,7 @@
+     long long numarg, lnumarg, lnumlimit;
+     int regflags = REG_EXTENDED | REG_NOSUB;
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
+     if (!is_initialized) {
+         fix_paths();
+         is_initialized = true;
+--- a/common/optparser.h
++++ b/common/optparser.h
+@@ -42,7 +42,18 @@
+ #define CLOPT_TYPE_BOOL     4    /* boolean */
+ #define CLOPT_TYPE_SIZE64   5    /* 64-bit number possibly followed by modifiers (K/k, M/m or G/g) */
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__OS2__)
++#ifdef __OS2__
++/* OS/2: paden worden bij het starten bepaald (zie fix_paths) */
++#ifndef MAX_PATH
++#define MAX_PATH 1024
++#endif
++#undef DATADIR
++#undef CONFDIR
++#undef CONFDIR_CLAMD
++#undef CONFDIR_FRESHCLAM
++#undef CONFDIR_MILTER
++#endif
+ extern char _DATADIR[MAX_PATH];
+ extern char _CONFDIR[MAX_PATH];
+ extern char _CONFDIR_CLAMD[MAX_PATH];
