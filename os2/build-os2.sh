@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v031
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v032
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -46,7 +46,7 @@
 
 set -u
 
-KIT_VERSION=v031
+KIT_VERSION=v032
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -629,7 +629,16 @@ dep_try_link() {
         for _dt_d in "$_dt_pre/lib" /@unixroot/usr/lib; do
             [ -f "$_dt_d/$_dt_c" ] || continue
             echo "== $_dt_d/$_dt_c" >> "$_dt_log"
-            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_d/$_dt_c" >> "$_dt_log" 2>&1; then
+            if $CC_OS2 ${CFLAGS:-} ${LDFLAGS:-} -o "${_dt_src%.c}.exe" "$_dt_src" "$_dt_d/$_dt_c" ${DEP_LIBS:-} >> "$_dt_log" 2>&1; then
+                if [ "${DEP_RUN:-0}" = 1 ]; then
+                    # ook echt uitvoeren: het programma moet OK printen
+                    _dt_out=$("${_dt_src%.c}.exe" 2>&1)
+                    echo "   uitvoer: $_dt_out" >> "$_dt_log"
+                    case $_dt_out in
+                        *OK*) ;;
+                        *) continue ;;
+                    esac
+                fi
                 echo "$_dt_d/$_dt_c"; return 0
             fi
         done
@@ -661,7 +670,7 @@ step_clamav_c() {
     _deps=""
     _t=$CLAMAV_BUILD/os2-deptest
     mkdir -p "$_t"
-    say "bibliotheken voor bzip2 en iconv zoeken (testlink)"
+    say "bibliotheken voor bzip2, iconv en curl zoeken (testlink)"
     printf '#include <bzlib.h>\nint main(void){bz_stream s; s.bzalloc=0; s.bzfree=0; s.opaque=0;\nreturn BZ2_bzDecompressInit(&s,0,0) + BZ2_bzDecompress(&s) + BZ2_bzDecompressEnd(&s);}\n' > "$_t/bz.c"
     _lib=$(dep_try_link "$_t/bz.c" bzlib.h \
         libbz2_dll.a bz2_dll.a libbz2.a bz2.a bz2.lib libbz2.lib bz2.dll -lbz2)
@@ -686,6 +695,44 @@ step_clamav_c() {
         [ -n "$_pre" ] && _deps="$_deps -DIconv_INCLUDE_DIR=$_pre/include"
     else
         warn "iconv: geen werkende bibliotheek gevonden (zie $_t/*.log)"
+    fi
+
+    # curl: niet alleen linken maar ook echt een (file://) download doen.
+    # Een curl 8.x-build waarvan de interne wachtlus op OS/2 niet werkt, geeft
+    # bij elke download fout 43 ("bad argument"); die wordt zo overgeslagen.
+    _abs_t=$(cd "$_t" && pwd)
+    echo "curl-test" > "$_abs_t/cu.txt"
+    case $_abs_t in
+        /*) _cu_url="file://$_abs_t/cu.txt" ;;
+        *)  _cu_url="file:///$_abs_t/cu.txt" ;;   # E:/... op OS/2
+    esac
+    cat > "$_t/cu.c" <<EOF_CU
+#include <stdio.h>
+#include <curl/curl.h>
+static size_t wr(char *p, size_t s, size_t n, void *u) { (void)p; (void)u; return s * n; }
+int main(void)
+{
+    CURL *c; CURLcode r;
+    curl_global_init(CURL_GLOBAL_ALL);
+    c = curl_easy_init();
+    if (!c) { printf("FOUT init\n"); return 1; }
+    curl_easy_setopt(c, CURLOPT_URL, "$_cu_url");
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, wr);
+    r = curl_easy_perform(c);
+    printf("%s %d %s (%s)\n", r == CURLE_OK ? "OK" : "FOUT", (int)r, curl_easy_strerror(r), curl_version());
+    curl_easy_cleanup(c);
+    return r != CURLE_OK;
+}
+EOF_CU
+    _lib=$(DEP_RUN=1 dep_try_link "$_t/cu.c" curl/curl.h \
+        libcurl_dll.a curl_dll.a libcurl.lib curl.lib libcurl.a curl.a)
+    if [ -n "$_lib" ]; then
+        echo "    curl: $_lib ($(tail -n 1 "$_t/cu.log" | sed 's/^ *uitvoer: //'))"
+        _deps="$_deps -DCURL_NO_CURL_CMAKE=ON -DCURL_LIBRARY=$_lib -DCURL_LIBRARY_RELEASE=$_lib"
+        _pre=$(dep_header_prefix curl/curl.h)
+        [ -n "$_pre" ] && _deps="$_deps -DCURL_INCLUDE_DIR=$_pre/include"
+    else
+        warn "curl: geen bibliotheek gevonden die een download doet (zie $_t/cu.log)"
     fi
 
     say "CMake configureren ($_gen) in $CLAMAV_BUILD"
