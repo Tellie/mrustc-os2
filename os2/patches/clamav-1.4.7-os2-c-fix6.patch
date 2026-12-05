@@ -1,0 +1,32 @@
+--- a/clamav-config.h.cmake.in
++++ b/clamav-config.h.cmake.in
+@@ -74,11 +74,17 @@
+ 
+ #ifndef _WIN32
+ /* Path to virus database directory. */
++/* OS/2: optparser.h kan DATADIR al als runtime-variabele hebben gezet */
++#ifndef DATADIR
+ #define DATADIR "@DATADIR@"
++#endif
+ 
+ /* where to look for the config file */
++/* OS/2: optparser.h kan CONFDIR al als runtime-variabele hebben gezet */
++#ifndef CONFDIR
+ #define CONFDIR "@CONFDIR@"
+ #endif
++#endif
+ 
+ /* Have sys/fanotify.h */
+ #cmakedefine HAVE_SYS_FANOTIFY_H 1
+--- a/platform.h.in
++++ b/platform.h.in
+@@ -111,7 +111,8 @@
+ #define PATHSEP "/"
+ #endif
+ 
+-#ifndef _WIN32
++/* OS/2: deze komen uit optparser.h (paden worden bij het starten bepaald) */
++#if !defined(_WIN32) && !defined(__OS2__)
+ #define CONFDIR_CLAMD CONFDIR PATHSEP "clamd.conf"
+ #define CONFDIR_FRESHCLAM CONFDIR PATHSEP "freshclam.conf"
+ #define CONFDIR_MILTER CONFDIR PATHSEP "clamav-milter.conf"
