@@ -65,6 +65,13 @@ Daemon:
     clamdscan --stream file      send the file to clamd over the socket
     clamdtop                     monitor clamd
 
+Talking to clamd from your own program (mail plug-ins etc.):
+ClamAV 1.x no longer knows the old commands STREAM, SESSION and RAWSCAN
+(reply: UNKNOWN COMMAND). Send files with INSTREAM instead. The REXX
+script tools\clamdtest.cmd shows how, and prints clamd's raw replies:
+    tools\clamdtest.cmd C:\some\file 127.0.0.1 3310
+(clamd.conf: "TCPSocket 3310" and "TCPAddr 127.0.0.1")
+
 clamd listens on the local socket \socket\tmp\clamd.sock (setting
 "LocalSocket /tmp/clamd.sock"). Stop it by closing its session.
 

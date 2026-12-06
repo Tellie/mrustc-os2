@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v043
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v044
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -49,6 +49,7 @@
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
+#      CLAMD_TCP_PORT  clamav-clamd: TCP-poort voor de test (standaard 3310)
 #      PKG_REV         revisienummer van het pakket (standaard 2)
 #      CALAMITY_EXE    calamity-package: pad naar calamity.exe
 #      CALAMITY_SRC    calamity-package: broncode (LICENSE.md), standaard boven build-os2
@@ -62,7 +63,7 @@
 
 set -u
 
-KIT_VERSION=v043
+KIT_VERSION=v044
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -938,11 +939,22 @@ step_clamav_clamd() {
 # clamd-configuratie voor de test op OS/2 (gemaakt door build-os2.sh)
 # LocalSocket wordt op OS/2 \\socket\\tmp\\clamd.sock (geen bestand)
 LocalSocket /tmp/clamd.sock
+# ook TCP (zoals mailplugins gebruiken); poort: CLAMD_TCP_PORT
+TCPSocket ${CLAMD_TCP_PORT:-3310}
+TCPAddr 127.0.0.1
 DatabaseDirectory $CLAMAV_DBDIR
 Foreground yes
 LogFile $LOGDIR/clamd.log
 LogTime yes
+LogVerbose yes
 EOF_CC
+    # clamdscan-configuratie die alleen TCP kent (om TCP apart te testen)
+    _ct=$CLAMAV_PREFIX/etc/clamd-os2test-tcp.conf
+    cat > "$_ct" <<EOF_CT
+# alleen TCP, voor de clamdscan-test (gemaakt door build-os2.sh)
+TCPSocket ${CLAMD_TCP_PORT:-3310}
+TCPAddr 127.0.0.1
+EOF_CT
 
     say "clamd starten (database laden duurt even)"
     rm -f "$LOGDIR/clamd.log"
@@ -966,13 +978,28 @@ EOF_CC
     "$_bin/clamdscan.exe" --config-file="$_cc" --stream "$_t" 2>&1 | tee "$LOGDIR/clamdscan-stream.log" | sed 's/^/    /'
     grep -q "eicar.com: .*FOUND" "$LOGDIR/clamdscan-stream.log" || _ok=0
 
+    say "clamdscan via TCP 127.0.0.1:${CLAMD_TCP_PORT:-3310} (SCAN en INSTREAM)"
+    "$_bin/clamdscan.exe" --config-file="$_ct" "$_t" 2>&1 | tee "$LOGDIR/clamdscan-tcp.log" | sed 's/^/    /'
+    grep -q "eicar.com: .*FOUND" "$LOGDIR/clamdscan-tcp.log" || _ok=0
+    "$_bin/clamdscan.exe" --config-file="$_ct" --stream "$_t" 2>&1 | tee "$LOGDIR/clamdscan-tcp-stream.log" | sed 's/^/    /'
+    grep -q "eicar.com: .*FOUND" "$LOGDIR/clamdscan-tcp-stream.log" || _ok=0
+
+    # ruwe clamd-antwoorden via REXX/RXSOCK (zoals een mailplugin praat)
+    if [ -n "${COMSPEC:-}" ] && [ -f "$KIT_DIR/clamav/tools/clamdtest.cmd" ]; then
+        say "clamdtest.cmd (REXX): ruwe antwoorden van clamd via TCP"
+        _rx=$(echo "$KIT_DIR/clamav/tools/clamdtest.cmd" | tr '/' '\\')
+        _ef=$(echo "$_t/eicar.com" | tr '/' '\\')
+        "$COMSPEC" /c "$_rx $_ef 127.0.0.1 ${CLAMD_TCP_PORT:-3310}" 2>&1 | tr -d '\r' \
+            | tee "$LOGDIR/clamdtest.log" | sed 's/^/    /'
+    fi
+
     say "clamd stoppen"
     kill $_pid 2>/dev/null
     sleep 2
     tail -n 5 "$LOGDIR/clamd.log" 2>/dev/null | sed 's/^/    clamd.log: /'
 
     if [ $_ok = 1 ]; then
-        say "GELUKT - clamd en clamdscan werken op OS/2"
+        say "GELUKT - clamd en clamdscan werken op OS/2 (lokale socket en TCP)"
     else
         die "clamdscan vond EICAR niet (zie $LOGDIR/clamdscan*.log en clamd.log)"
     fi
@@ -1192,6 +1219,7 @@ step_clamav_package() {
         || cp "$CLAMAVSRC"/etc/*.conf.sample "$_stage/etc/" 2>/dev/null
     cp "$CLAMAVSRC/COPYING.txt" "$CLAMAVSRC"/COPYING/* "$_stage/doc/" 2>/dev/null
     cp "$CLAMAVSRC/NEWS.md" "$_stage/doc/" 2>/dev/null
+    mkdir -p "$_stage/tools" && cp "$KIT_DIR/clamav/tools/clamdtest.cmd" "$_stage/tools/"
     ls "$_stage/bin" "$_stage/sbin" | sed 's/^/    /'
 
     say "DLL-afhankelijkheden bepalen"
