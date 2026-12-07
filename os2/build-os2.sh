@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v046
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v047
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -43,6 +43,8 @@
 #      JOBS            parallelle jobs voor make/minicargo (standaard 1)
 #      OS2_CXXFLAGS    extra C++-vlaggen voor mrustc/minicargo (standaard -g0)
 #      OS2_LDFLAGS     extra linkvlaggen (standaard: -Zhigh-mem -Zstack 0x8000)
+#      CLAMAV_RT_LDFLAGS  extra linkvlaggen voor ClamAV (standaard -static-libgcc;
+#                      bv. "-static-libgcc -static-libstdc++", of leeg)
 #      CC_OS2          C-compiler voor de door mrustc gegenereerde C (standaard gcc)
 #      QUIET=1         build-uitvoer alleen naar de log, niet naar het scherm
 #      CLAMAV_VERSION  (standaard 1.4.7; er is alleen een patch voor 1.4.7)
@@ -67,7 +69,7 @@
 
 set -u
 
-KIT_VERSION=v046
+KIT_VERSION=v047
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -84,6 +86,10 @@ TARBALL=$RUSTCSRC.tar.gz
 JOBS=${JOBS:-1}
 OS2_CXXFLAGS=${OS2_CXXFLAGS--g0}
 OS2_LDFLAGS=${OS2_LDFLAGS--Zhigh-mem -Zstack 0x8000}
+# ClamAV-programma's en -DLL's: libgcc statisch, zodat ze niet afhangen van de
+# versie van GCC1.DLL bij de gebruiker (die met een nieuwere gcc gebouwd zijn,
+# kunnen anders functies missen: SYS2070 ... GCC1.___xxx, code 127)
+CLAMAV_RT_LDFLAGS=${CLAMAV_RT_LDFLAGS--static-libgcc}
 CC_OS2=${CC_OS2:-gcc}
 
 CLAMAV_VERSION=${CLAMAV_VERSION:-1.4.7}
@@ -834,7 +840,8 @@ EOF_CU
         -DCMAKE_INSTALL_PREFIX="$CLAMAV_PREFIX" \
         -DCMAKE_C_FLAGS="-O2 -msse2 -mfpmath=sse" \
         -DCMAKE_CXX_FLAGS="-O2 -msse2 -mfpmath=sse" \
-        -DCMAKE_EXE_LINKER_FLAGS="$OS2_LDFLAGS -L$_abs_out" \
+        -DCMAKE_EXE_LINKER_FLAGS="$OS2_LDFLAGS $CLAMAV_RT_LDFLAGS -L$_abs_out" \
+        -DCMAKE_SHARED_LINKER_FLAGS="$CLAMAV_RT_LDFLAGS -L$_abs_out" \
         -DCLAMAV_RUST_PREBUILT="$_abs_out" \
         "-DCLAMAV_RUST_LINK_LIBS=rust_os2;pthread;socket;cx;m" \
         $_libmode \
@@ -854,6 +861,11 @@ EOF_CU
         fi
     done
     [ -f "$CLAMAV_BUILD/clamscan/clamscan.exe" ] || die "clamscan.exe niet gebouwd"
+    # welke DLL's gebruikt clamscan.exe? (met -static-libgcc hoort GCC1 er niet bij)
+    if $CC_OS2 -O2 -o "$CLAMAV_BUILD/os2-lximports.exe" "$KIT_DIR/support/lximports.c" > /dev/null 2>&1; then
+        echo "    clamscan.exe gebruikt: $("$CLAMAV_BUILD/os2-lximports.exe" "$CLAMAV_BUILD/clamscan/clamscan.exe" \
+            | tr -d '\r' | cut -f2 | sort -u | tr '\n' ' ')"
+    fi
     _dlls=
     if [ "${CLAMAV_DLL:-0}" = 1 ]; then
         _dlls=$(clamav_list_dlls "$CLAMAV_BUILD")
