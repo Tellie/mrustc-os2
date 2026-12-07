@@ -1,0 +1,60 @@
+--- a/libclamav/CMakeLists.txt	2026-12-07 18:21:54.829383959 +0100
++++ b/libclamav/CMakeLists.txt	2026-12-07 18:48:19.970890276 +0100
+@@ -420,6 +420,11 @@
+         PUBLIC    ${CMAKE_CURRENT_SOURCE_DIR}
+         INTERFACE ${CMAKE_BINARY_DIR} )
+ 
++    set(CLAMAV_RUST_LINK_PUBLIC ClamAV::libclamav_rust)
++    if(C_OS2 AND CLAMAV_RUST_EXPORTS)
++        # OS/2: the Rust part lives only in the libclamav DLL (see below)
++        set(CLAMAV_RUST_LINK_PUBLIC "")
++    endif()
+     target_link_libraries( clamav
+         PUBLIC
+             regex
+@@ -427,7 +432,7 @@
+             yara
+             bytecode_runtime
+             ${LIBMSPACK}
+-            ClamAV::libclamav_rust
++            ${CLAMAV_RUST_LINK_PUBLIC}
+             ClamAV::libunrar_iface_iface
+             OpenSSL::SSL
+             OpenSSL::Crypto
+@@ -526,7 +531,35 @@
+         target_link_libraries( clamav PRIVATE ClamAV::libunrar_iface_static ClamAV::libunrar_iface_iface )
+     endif()
+ 
+-    if(C_OS2)
++    if(C_OS2 AND CLAMAV_RUST_EXPORTS)
++        # OS/2: the libclamav DLL also exports the C API of the Rust part
++        # (the functions in clamav_rust.h, list made by build-os2.sh). Then
++        # libfreshclam, sigtool and clambc use it from the DLL instead of
++        # linking their own copy of libclamav_rust.a.
++        file(STRINGS "${CLAMAV_RUST_EXPORTS}" _rs_names REGEX "^[A-Za-z_][A-Za-z0-9_]*$")
++        set(_rs_def "${CMAKE_CURRENT_BINARY_DIR}/clamav_rust_exports.def")
++        set(_rs_text "")
++        foreach(_rs ${_rs_names})
++            string(APPEND _rs_text "    \"_${_rs}\"\n")
++            target_link_options( clamav PRIVATE "-Wl,-u,_${_rs}" )
++        endforeach()
++        file(WRITE "${_rs_def}" "${_rs_text}")
++        list(LENGTH _rs_names _rs_count)
++        message(STATUS "OS/2: libclamav DLL exports ${_rs_count} Rust functions")
++        foreach(_lang C CXX)
++            set(_rule "${CMAKE_${_lang}_CREATE_SHARED_LIBRARY}")
++            string(REPLACE "emxexp <OBJECTS> >> <TARGET_BASE>.def"
++                "emxexp <OBJECTS> >> <TARGET_BASE>.def && cat \"${_rs_def}\" >> <TARGET_BASE>.def"
++                _rule2 "${_rule}")
++            if(_rule2 STREQUAL _rule)
++                message(FATAL_ERROR "OS/2: no emxexp in CMAKE_${_lang}_CREATE_SHARED_LIBRARY (use -DOS2_USE_C_EMXEXP=ON -DOS2_USE_CXX_EMXEXP=ON)")
++            endif()
++            set(CMAKE_${_lang}_CREATE_SHARED_LIBRARY "${_rule2}")
++        endforeach()
++        target_link_libraries( clamav PRIVATE ClamAV::libclamav_rust )
++        target_include_directories( clamav INTERFACE
++            $<TARGET_PROPERTY:ClamAV::libclamav_rust,INTERFACE_INCLUDE_DIRECTORIES> )
++    elseif(C_OS2)
+         # OS/2: libfreshclam, sigtool and clambc call the Rust part themselves
+         # and link libclamav_rust.a statically. Its calls back into libclamav
+         # (cli_errmsg, cli_getdsig, ...) come from the libclamav DLL; ld reads

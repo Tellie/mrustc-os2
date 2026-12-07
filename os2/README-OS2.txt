@@ -355,3 +355,12 @@ gecomprimeerd; clamscan.exe 4,5 MB -> 1 MB) en daarna opnieuw highmem -c op
 de eigen DLL's. Opties: LXLITE_OPTS (standaard "/B- /L- /CS"); uitzetten
 met set PKG_LXLITE=0. De bestanden in de bouw- en installatiemap blijven
 ongewijzigd. Log: os2\logs\lxlite.log.
+
+Rust-functies uit de libclamav-DLL (kit v054, patch c-fix10): build-os2.sh
+maakt output-os2-*/clamav_rust.exports (de functies uit clamav_rust.h die
+nm in libclamav_rust.a vindt) en geeft die aan CMake. libclamav zet ze extra
+in zijn .def (EXPORTS, na de emxexp-lijst) en linkt libclamav_rust.a nu
+PRIVATE; libfreshclam, sigtool en clambc halen de Rust-functies dan uit
+clamav12.dll in plaats van een eigen kopie (freshcl3.dll 18 MB, sigtool en
+clambc 16 MB werden zo klein als de andere). Zonder de lijst (geen
+clamav_rust.h) blijft de oude manier van c-fix9.

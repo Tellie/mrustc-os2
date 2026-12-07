@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v053
+KIT_VERSION=v054
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -836,6 +836,17 @@ EOF_CU
         _libmode="-DENABLE_SHARED_LIB=ON -DENABLE_STATIC_LIB=ON -DOS2_USE_C_EMXEXP=ON -DOS2_USE_CXX_EMXEXP=ON"
         say "ClamAV wordt als DLL gebouwd (CLAMAV_DLL=1)"
         clamav_check_dot_libpath
+        # de C-functies van het Rust-deel ook uit de libclamav-DLL
+        # exporteren (patch c-fix10): dan hoeven libfreshclam, sigtool en
+        # clambc geen eigen kopie van libclamav_rust.a mee te linken
+        _rexp=$_abs_out/clamav_rust.exports
+        clamav_rust_exports "$_abs_out" > "$_rexp"
+        if [ -s "$_rexp" ]; then
+            echo "    Rust-functies die libclamav exporteert: $(wc -l < "$_rexp" | tr -d ' \r')"
+            _libmode="$_libmode -DCLAMAV_RUST_EXPORTS=$_rexp"
+        else
+            warn "geen Rust-functies gevonden in $_abs_out/clamav_rust.h (oude manier: eigen kopie)"
+        fi
     else
         _libmode="-DENABLE_SHARED_LIB=OFF -DENABLE_STATIC_LIB=ON"
         say "ClamAV wordt statisch gebouwd (CLAMAV_DLL=0)"
@@ -946,6 +957,27 @@ clamav_list_dlls() {
 
 # DLL's "code hoog" markeren zodra ze gebouwd zijn (standaard aan bij
 # CLAMAV_DLL=1; uitzetten met CLAMAV_HIGHMEM=0). Alleen de code, nooit de data.
+# namen van de C-functies van het Rust-deel (clamav_rust.h), alleen die ook
+# echt in libclamav_rust.a staan (nm, als dat er is). $1 = map met beide.
+clamav_rust_exports() {
+    [ -f "$1/clamav_rust.h" ] || return 0
+    _re_h=$(tr -d '\r' < "$1/clamav_rust.h" \
+        | grep -E '^[A-Za-z_][A-Za-z0-9_ *]*[ *][A-Za-z_][A-Za-z0-9_]*\(' \
+        | grep -Ev '^(extern|typedef|static|#)' \
+        | sed -E 's/^[^(]*[ *]([A-Za-z_][A-Za-z0-9_]*)\(.*/\1/' | sort -u)
+    _re_nm=
+    if command -v nm >/dev/null 2>&1 && [ -f "$1/libclamav_rust.a" ]; then
+        _re_nm=$(nm -g "$1/libclamav_rust.a" 2>/dev/null | tr -d '\r' \
+            | awk '$2 ~ /^[TD]$/ { print $3 }' | sed 's/^_//' | sort -u)
+    fi
+    for _re_n in $_re_h; do
+        if [ -n "$_re_nm" ]; then
+            printf '%s\n' "$_re_nm" | grep -qx "$_re_n" || continue
+        fi
+        echo "$_re_n"
+    done
+}
+
 clamav_highmem() {
     [ "${CLAMAV_HIGHMEM:-1}" = 1 ] || return 0
     command -v highmem >/dev/null 2>&1 || { warn "highmem niet gevonden (yum install highmem)"; return 0; }
