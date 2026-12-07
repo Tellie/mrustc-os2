@@ -15,8 +15,9 @@ Requirements
 ------------
 - ClamAV for OS/2 (clamav-@CLAMAV_VERSION@-os2-r2.zip or newer), installed
   and with a virus database (run freshclam once).
-- Qt 6 for OS/2: Paul Smedley's Qt 6.8.x (qt6-6.8.x-os2-*.zip), unpacked
-  anywhere. Qt is not included in this package.
+- Qt 6 for OS/2: Paul Smedley's Qt 6.8.5 or newer (qt6-6.8.5-os2-*.zip),
+  unpacked anywhere. Qt is not included in this package. Calamity is built
+  against Qt 6.8.5; with an older Qt 6 it does not start (SYS2070).
 - The packages listed in REQUIREMENTS.txt, for example:
       @YUM_LINE@
 

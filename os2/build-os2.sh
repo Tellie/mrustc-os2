@@ -62,7 +62,7 @@
 #      CALAMITY_SRC    calamity-package: broncode (LICENSE.md), standaard boven build-os2
 #      CALAMITY_REV    calamity-package: revisienummer (standaard 1)
 #      CALAMITY_BUNDLE_QT=1  calamity-package: eigen Qt-DLL's en plugins meeleveren
-#                      (standaard niet: de gebruiker installeert Paul's Qt 6.8.x)
+#                      (standaard niet: de gebruiker installeert Paul's Qt 6.8.5+)
 #      QT_PLUGINS_DIR  calamity-package met CALAMITY_BUNDLE_QT=1: Qt-pluginmap
 #      PKG_NORPM=1     clamav-package: rpm niet raadplegen (alles meeleveren)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v055
+KIT_VERSION=v056
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1470,10 +1470,10 @@ step_calamity_package() {
         pkg_qt_plugins "$_stage/bin" "$_stage/bin/calamity.exe"
         PKG_EXTERNAL_RE=
     else
-        # Qt 6 installeert de gebruiker zelf (Paul Smedley's Qt 6.8.x);
+        # Qt 6 installeert de gebruiker zelf (Paul Smedley's Qt 6.8.5 of nieuwer);
         # install.cmd vraagt waar het staat
         PKG_EXTERNAL_RE='^QT[56]'
-        PKG_EXTERNAL_TEXT="Qt 6 is not included: install Paul Smedley's Qt 6.8.x for OS/2 (qt6-6.8.x-os2-*.zip); install.cmd asks for its directory. Qt DLLs used:"
+        PKG_EXTERNAL_TEXT="Qt 6 is not included: install Paul Smedley's Qt ${CALAMITY_QT_MIN:-6.8.5} or newer for OS/2 (qt6-${CALAMITY_QT_MIN:-6.8.5}-os2-*.zip; Calamity is built against it, an older Qt 6 gives SYS2070); install.cmd asks for its directory. Qt DLLs used:"
     fi
     pkg_dlls "$_stage/bin" "$_pkgdir/rpm.txt" "$_stage/bin/calamity.exe" \
         $(find "$_stage/bin" -mindepth 2 -iname '*.dll' 2>/dev/null)

@@ -4,9 +4,9 @@
 /* Usage (from CMD.EXE):  install.cmd [directory of clamscan.exe]          */
 /*                                                                         */
 /* Calamity is put next to clamscan.exe and freshclam.exe (the bin\        */
-/* directory of ClamAV). It needs Qt 6 for OS/2 (Paul Smedley's Qt 6.8.x,  */
-/* qt6-6.8.x-os2-*.zip); this script asks where it is and writes           */
-/* calamity.cmd, which starts Calamity with that Qt.                       */
+/* directory of ClamAV). It needs Qt 6 for OS/2 (Paul Smedley's Qt 6.8.5   */
+/* or newer, qt6-6.8.5-os2-*.zip); this script asks where it is and       */
+/* writes calamity.cmd, which starts Calamity with that Qt.                */
 '@echo off'
 call RxFuncAdd 'SysLoadFuncs', 'RexxUtil', 'SysLoadFuncs'
 call SysLoadFuncs
@@ -21,7 +21,7 @@ say '====================================================='
 say ''
 say 'Calamity is installed in the bin directory of ClamAV, next to'
 say 'clamscan.exe. It needs ClamAV for OS/2 and Qt 6 for OS/2'
-say '(Paul Smedley''s Qt 6.8.x).'
+say '(Paul Smedley''s Qt 6.8.5 or newer).'
 say ''
 
 /* --- where is ClamAV? ----------------------------------------------------- */
@@ -61,7 +61,7 @@ if guess = '' then guess = SysSearchPath('PATH', 'QT6CORE.DLL')
 if guess \= '' then guess = strip(filespec('drive', guess) || filespec('path', guess), 'T', '\')
 do forever
     say ''
-    say 'Directory of Qt 6 for OS/2 (where you unpacked qt6-6.8.x-os2-*.zip,'
+    say 'Directory of Qt 6 for OS/2 (where you unpacked qt6-6.8.5-os2-*.zip,'
     say 'or the directory that contains QT6CORE.DLL)?'
     if guess \= '' then say '(press Enter to use 'guess')'
     call charout , '> '

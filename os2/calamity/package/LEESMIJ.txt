@@ -6,8 +6,9 @@ scannen (ook door slepen), de virusdatabase bijwerken, geplande scans en
 updates, uitzonderingen, geschiedenis en HTML-rapporten.
 
 Vereist: ClamAV voor OS/2 (clamav-@CLAMAV_VERSION@-os2-r2.zip of nieuwer),
-Qt 6 voor OS/2 van Paul Smedley (qt6-6.8.x-os2-*.zip, ergens uitgepakt; zit
-niet in dit pakket) en de pakketten uit REQUIREMENTS.txt, bv.:
+Qt 6 voor OS/2 van Paul Smedley, versie 6.8.5 of nieuwer (qt6-6.8.5-os2-*.zip,
+ergens uitgepakt; zit niet in dit pakket; met een oudere Qt 6 start Calamity
+niet: SYS2070) en de pakketten uit REQUIREMENTS.txt, bv.:
     @YUM_LINE@
 
 Installeren: pak deze zip uit en start in een CMD.EXE-venster:
