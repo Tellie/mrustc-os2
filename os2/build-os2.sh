@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v051
+KIT_VERSION=v052
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -871,11 +871,11 @@ EOF_CU
     # welke DLL's gebruikt clamscan.exe? (met -static-libgcc hoort GCC1 er niet bij)
     if $CC_OS2 -O2 -o "$CLAMAV_BUILD/os2-lximports.exe" "$KIT_DIR/support/lximports.c" > /dev/null 2>&1; then
         echo "    clamscan.exe gebruikt: $("$CLAMAV_BUILD/os2-lximports.exe" "$CLAMAV_BUILD/clamscan/clamscan.exe" \
-            | tr -d '\r' | cut -f2 | sort -u | tr '\n' ' ')"
+            | tr -d '\r' | cut -f2 | sort -u | tr '\r\n' '  ')"
         # controle: geen enkel ClamAV-programma of -DLL mag GCC1.DLL importeren
         _gcc1=
         for _x in $(find "$CLAMAV_BUILD" \( -iname '*.exe' -o -iname '*.dll' \) ! -name 'os2-*' 2>/dev/null); do
-            if "$CLAMAV_BUILD/os2-lximports.exe" "$_x" 2>/dev/null | tr -d '\r' | cut -f2 | grep -qix 'GCC1'; then
+            if "$CLAMAV_BUILD/os2-lximports.exe" "$_x" 2>/dev/null | cut -f2 | tr -d '\r' | grep -qiw '^GCC1'; then
                 _gcc1="$_gcc1 ${_x#$CLAMAV_BUILD/}"
             fi
         done
@@ -1143,7 +1143,7 @@ pkg_rpm_owner() {
             "$(echo "$_ro_try" | sed "s|^${UNIXROOT:-@@@}/|/@unixroot/|I")"
     done
     _ro_out=$("$PKG_RPM" -qf --qf '%{NAME}\n' "$@" 2>&1 | tr -d '\r')
-    printf '%s\n' "$_ro_out" | sed "s|^|      rpm -qf $_ro_lc: |" >> "$LOGDIR/clamav-package-dlls.log"
+    printf '%s\n' "$_ro_out" | sort -u | sed "s|^|      rpm -qf $_ro_lc: |" >> "$PKG_LOG"
     printf '%s\n' "$_ro_out" | grep -v '[ :]' | grep -v '^$' | head -n 1
     return 0
 }
@@ -1217,6 +1217,10 @@ pkg_dlls() {
     while [ -n "$_todo" ]; do
         _next=
         for _d in $_todo; do
+            # kLIBC-tools schrijven in tekstmodus CRLF; een CR mag nooit in
+            # de naam blijven (anders: "LIBCN0<CR>: NIET GEVONDEN")
+            _d=$(printf '%s' "$_d" | tr -d '\r')
+            [ -n "$_d" ] || continue
             case "$_seen" in *" $_d "*) continue ;; esac
             _seen="$_seen$_d "
             printf '    %s ...\r' "$_d"
@@ -1246,7 +1250,7 @@ pkg_dlls() {
                     echo "    $_d: ClamAV ($_p)" >> "$PKG_LOG"
                     cp "$_p" "$_bindir/" || die "kopieren van $_p mislukt"
                     PKG_OWN="$PKG_OWN ${_p##*/}"
-                    _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\n' ' ')"
+                    _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\r\n' '  ')"
                     continue ;;
             esac
             _rpm=$(pkg_rpm_owner "$_p")
@@ -1259,14 +1263,14 @@ pkg_dlls() {
                 echo "    $_d: meegeleverd ($_p)" >> "$PKG_LOG"
                 cp "$_p" "$_bindir/" || die "kopieren van $_p mislukt"
                 PKG_BUNDLED="$PKG_BUNDLED $_d"
-                _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\n' ' ')"
+                _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\r\n' '  ')"
             fi
         done
         _todo=$_next
     done
     printf '%40s\r' ''
     sed 's/^/  /' "$PKG_LOG" | grep -v "zoekpad\|rpm -qf\|    rpm:"
-    _pkgs=$(cut -d' ' -f2 "$_rpmlist" | sort -u | tr '\n' ' ' | sed 's/ *$//')
+    _pkgs=$(cut -d' ' -f2 "$_rpmlist" | sort -u | tr '\r\n' '  ' | tr -s ' ' | sed 's/ *$//')
     PKG_YUM="yum install $_pkgs"
     [ -n "$_pkgs" ] || PKG_YUM="(no extra packages needed)"
     [ -n "$PKG_BUNDLED" ] && warn "meegeleverd in bin\\ (geen RPM gevonden):$PKG_BUNDLED"
