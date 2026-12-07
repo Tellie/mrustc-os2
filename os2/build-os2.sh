@@ -42,7 +42,7 @@
 #      RUSTC_VERSION   (standaard 1.90.0)
 #      JOBS            parallelle jobs voor make/minicargo (standaard 1)
 #      OS2_CXXFLAGS    extra C++-vlaggen voor mrustc/minicargo (standaard -g0)
-#      OS2_LDFLAGS     extra linkvlaggen (standaard: -Zhigh-mem -Zstack 0x8000)
+#      OS2_LDFLAGS     extra linkvlaggen (standaard: -Zhigh-mem -Zstack 0x8000 -static-libgcc)
 #      CLAMAV_RT_LDFLAGS  extra linkvlaggen voor ClamAV (standaard -static-libgcc;
 #                      bv. "-static-libgcc -static-libstdc++", of leeg)
 #      CC_OS2          C-compiler voor de door mrustc gegenereerde C (standaard gcc)
@@ -71,7 +71,7 @@
 
 set -u
 
-KIT_VERSION=v048
+KIT_VERSION=v049
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -87,7 +87,10 @@ RUSTCSRC=rustc-$RUSTC_VERSION-src
 TARBALL=$RUSTCSRC.tar.gz
 JOBS=${JOBS:-1}
 OS2_CXXFLAGS=${OS2_CXXFLAGS--g0}
-OS2_LDFLAGS=${OS2_LDFLAGS--Zhigh-mem -Zstack 0x8000}
+# -static-libgcc standaard voor alles wat de kit linkt (mrustc, minicargo,
+# testprogramma's, ClamAV): geen afhankelijkheid van GCC1.DLL, dus geen
+# problemen als gcc 15.2/15.3 en de GCC1.DLL van de gebruiker verschillen
+OS2_LDFLAGS=${OS2_LDFLAGS--Zhigh-mem -Zstack 0x8000 -static-libgcc}
 # ClamAV-programma's en -DLL's: libgcc statisch, zodat ze niet afhangen van de
 # versie van GCC1.DLL bij de gebruiker (die met een nieuwere gcc gebouwd zijn,
 # kunnen anders functies missen: SYS2070 ... GCC1.___xxx, code 127)
@@ -867,6 +870,18 @@ EOF_CU
     if $CC_OS2 -O2 -o "$CLAMAV_BUILD/os2-lximports.exe" "$KIT_DIR/support/lximports.c" > /dev/null 2>&1; then
         echo "    clamscan.exe gebruikt: $("$CLAMAV_BUILD/os2-lximports.exe" "$CLAMAV_BUILD/clamscan/clamscan.exe" \
             | tr -d '\r' | cut -f2 | sort -u | tr '\n' ' ')"
+        # controle: geen enkel ClamAV-programma of -DLL mag GCC1.DLL importeren
+        _gcc1=
+        for _x in $(find "$CLAMAV_BUILD" \( -iname '*.exe' -o -iname '*.dll' \) ! -name 'os2-*' 2>/dev/null); do
+            if "$CLAMAV_BUILD/os2-lximports.exe" "$_x" 2>/dev/null | tr -d '\r' | cut -f2 | grep -qix 'GCC1'; then
+                _gcc1="$_gcc1 ${_x#$CLAMAV_BUILD/}"
+            fi
+        done
+        if [ -n "$_gcc1" ]; then
+            warn "importeert nog GCC1.DLL (CLAMAV_RT_LDFLAGS='$CLAMAV_RT_LDFLAGS'):$_gcc1"
+        else
+            echo "    ok   geen GCC1.DLL-import (libgcc statisch)"
+        fi
     fi
     _dlls=
     if [ "${CLAMAV_DLL:-0}" = 1 ]; then
