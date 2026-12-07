@@ -1,0 +1,17 @@
+--- a/libclamav/CMakeLists.txt	2026-12-07 18:21:43.166703783 +0100
++++ b/libclamav/CMakeLists.txt	2026-12-07 18:21:54.829383959 +0100
+@@ -526,6 +526,14 @@
+         target_link_libraries( clamav PRIVATE ClamAV::libunrar_iface_static ClamAV::libunrar_iface_iface )
+     endif()
+ 
++    if(C_OS2)
++        # OS/2: libfreshclam, sigtool and clambc call the Rust part themselves
++        # and link libclamav_rust.a statically. Its calls back into libclamav
++        # (cli_errmsg, cli_getdsig, ...) come from the libclamav DLL; ld reads
++        # every library once, so name the import library again after it.
++        target_link_libraries( clamav INTERFACE ClamAV::libclamav_rust "$<TARGET_LINKER_FILE:clamav>" )
++    endif()
++
+     add_library( ClamAV::libclamav ALIAS clamav )
+ endif()
+ 

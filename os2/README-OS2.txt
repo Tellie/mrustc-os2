@@ -239,6 +239,10 @@ De DLL's staan niet in LIBPATH: het script kopieert ze naast de programma's
 en start die vanuit hun map ("." moet in LIBPATH staan, standaard ArcaOS).
 Na het bouwen worden de DLL's met "highmem -c" gemarkeerd (code hoog, nooit
 de data); uitzetten met set CLAMAV_HIGHMEM=0.
+Patch c-fix9 (kit v051): libfreshclam, sigtool en clambc roepen zelf het
+Rust-deel aan en linken libclamav_rust.a statisch; de import-library van de
+libclamav-DLL staat daarna nog een keer op de linkregel, zodat cli_errmsg,
+cli_getdsig enz. uit de DLL komen (ld leest elke bibliotheek maar een keer).
 Statisch bouwen (oude manier, grote programma's): set CLAMAV_DLL=0 en
 clamav-all opnieuw, liefst met een eigen CLAMAV_BUILD en CLAMAV_PREFIX.
 
