@@ -1,0 +1,91 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -172,6 +172,10 @@
+ if(ENABLE_STATIC_LIB AND NOT ENABLE_SHARED_LIB AND ENABLE_UNRAR)
+     # When building everything static, link in libunrar.
+     set(UNRAR_LINKED 1)
++elseif(C_OS2 AND ENABLE_SHARED_LIB AND ENABLE_STATIC_LIB AND ENABLE_UNRAR)
++    # OS/2 DLL build: no separate unrar DLLs loaded with dlopen(); unrar
++    # (and mspack) are linked statically into the libclamav DLL.
++    set(UNRAR_LINKED 1)
+ endif()
+ 
+ if(ENABLE_LIBCLAMAV_ONLY AND (ENABLE_APP OR ENABLE_EXAMPLES))
+--- a/libclamav/CMakeLists.txt
++++ b/libclamav/CMakeLists.txt
+@@ -521,6 +521,11 @@
+         target_link_libraries( clamav PUBLIC ${LLVM_LIBRARIES} )
+     endif()
+ 
++    if(C_OS2 AND UNRAR_LINKED)
++        # OS/2: unrar is part of the libclamav DLL (see UNRAR_LINKED)
++        target_link_libraries( clamav PRIVATE ClamAV::libunrar_iface_static ClamAV::libunrar_iface_iface )
++    endif()
++
+     add_library( ClamAV::libclamav ALIAS clamav )
+ endif()
+ 
+--- a/libclamunrar/CMakeLists.txt
++++ b/libclamunrar/CMakeLists.txt
+@@ -64,8 +64,8 @@
+     list(APPEND UNRAR_SOURCES isnt.cpp)
+ endif()
+ 
+-if(ENABLE_SHARED_LIB)
+-    # The unrar shared library.
++if(ENABLE_SHARED_LIB AND NOT C_OS2)
++    # The unrar shared library. (OS/2: unrar is linked into the libclamav DLL)
+     add_library( clamunrar SHARED )
+     set_target_properties( clamunrar PROPERTIES
+         VERSION ${LIBCLAMAV_VERSION}
+@@ -139,7 +139,7 @@
+     endif()
+ 
+     add_library( ClamAV::libunrar_static ALIAS clamunrar_static )
+-    if(NOT ENABLE_SHARED_LIB)
++    if(NOT ENABLE_SHARED_LIB OR C_OS2)
+         add_library( ClamAV::libunrar ALIAS clamunrar_static )
+     endif()
+ endif()
+--- a/libclamunrar_iface/CMakeLists.txt
++++ b/libclamunrar_iface/CMakeLists.txt
+@@ -31,8 +31,8 @@
+         unrar_iface.h
+     )
+ 
+-    if(ENABLE_SHARED_LIB)
+-        # The clamunrar_iface SHARED library.
++    if(ENABLE_SHARED_LIB AND NOT C_OS2)
++        # The clamunrar_iface SHARED library. (OS/2: linked into the libclamav DLL)
+         add_library( clamunrar_iface SHARED )
+         set_target_properties( clamunrar_iface PROPERTIES
+             VERSION ${LIBCLAMAV_VERSION}
+@@ -116,7 +116,7 @@
+         endif()
+ 
+         add_library( ClamAV::libunrar_iface_static ALIAS clamunrar_iface_static )
+-        if(NOT ENABLE_SHARED_LIB)
++        if(NOT ENABLE_SHARED_LIB OR C_OS2)
+             add_library( ClamAV::libunrar_iface ALIAS clamunrar_iface_static )
+         endif()
+     endif()
+--- a/libclammspack/CMakeLists.txt
++++ b/libclammspack/CMakeLists.txt
+@@ -53,7 +53,7 @@
+     mspack/szddd.c
+ )
+ 
+-if(ENABLE_SHARED_LIB)
++if(ENABLE_SHARED_LIB AND NOT C_OS2)
+     # The mspack shared library.
+     add_library( clammspack SHARED )
+     set_target_properties(clammspack PROPERTIES
+@@ -110,7 +110,7 @@
+     endif()
+ 
+     add_library( ClamAV::libmspack_static ALIAS clammspack_static )
+-    if(NOT ENABLE_SHARED_LIB)
++    if(NOT ENABLE_SHARED_LIB OR C_OS2)
+         add_library( ClamAV::libmspack ALIAS clammspack_static )
+     endif()
+ endif()

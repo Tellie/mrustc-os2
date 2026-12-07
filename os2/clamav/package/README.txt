@@ -80,6 +80,12 @@ Notes
 -----
 - Loading the full database needs a lot of memory (roughly 1 GB); the
   programs are built with high memory support.
+- If bin\ contains ClamAV's own DLLs (the engine with its Rust part, and
+  libfreshclam), the programs find them next to themselves; this needs "."
+  in LIBPATH (the ArcaOS default) or <ClamAV>\clamav-env.cmd. On ArcaOS the
+  code of these DLLs can be loaded high to save low shared memory:
+      highmem -c <ClamAV>\bin\<dll>       (yum install highmem)
+  install.cmd offers to do this. Never mark the data objects high.
 - The OnAccess scanner (clamonacc) and clamav-milter are not included.
 - User switching (User / DatabaseOwner) is not supported on OS/2.
 

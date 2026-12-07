@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v044
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v045
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -49,6 +49,10 @@
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
+#      CLAMAV_DLL=1    clamav-c: libclamav (met Rust, unrar, mspack) en libfreshclam
+#                      als DLL; de programma's worden dan klein (patch c-fix8)
+#      CLAMAV_HIGHMEM=1 clamav-db: code van de ClamAV-DLL's met "highmem -c" hoog
+#                      laden (alleen ArcaOS; install.cmd biedt het ook aan)
 #      CLAMD_TCP_PORT  clamav-clamd: TCP-poort voor de test (standaard 3310)
 #      PKG_REV         revisienummer van het pakket (standaard 2)
 #      CALAMITY_EXE    calamity-package: pad naar calamity.exe
@@ -63,7 +67,7 @@
 
 set -u
 
-KIT_VERSION=v044
+KIT_VERSION=v045
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -164,6 +168,7 @@ fix_stdatomic() {
 need_root() {
     [ -f "$ROOT/minicargo.mk" ] && [ -f "$ROOT/src/main.cpp" ] \
         || die "start dit script vanuit de mrustc-bronmap (waar minicargo.mk staat)"
+    cd "$ROOT" || die "kan niet naar $ROOT"
 }
 
 # Compileer een klein C-testje; $1 = naam, $2 = code, rest = extra gcc-args
@@ -813,6 +818,15 @@ EOF_CU
         warn "curl: geen bibliotheek gevonden die een download doet (zie $_t/cu.log)"
     fi
 
+    if [ "${CLAMAV_DLL:-0}" = 1 ]; then
+        # libclamav (met unrar, mspack en het Rust-deel) en libfreshclam als
+        # DLL; emxexp exporteert alle functies (patch c-fix8)
+        _libmode="-DENABLE_SHARED_LIB=ON -DENABLE_STATIC_LIB=ON -DOS2_USE_C_EMXEXP=ON -DOS2_USE_CXX_EMXEXP=ON"
+        say "ClamAV wordt als DLL gebouwd (CLAMAV_DLL=1)"
+        clamav_check_dot_libpath
+    else
+        _libmode="-DENABLE_SHARED_LIB=OFF -DENABLE_STATIC_LIB=ON"
+    fi
     say "CMake configureren ($_gen) in $CLAMAV_BUILD"
     mkdir -p "$CLAMAV_BUILD"
     run_logged clamav-c-cmake cmake -S "$CLAMAVSRC" -B "$CLAMAV_BUILD" -G "$_gen" \
@@ -823,7 +837,7 @@ EOF_CU
         -DCMAKE_EXE_LINKER_FLAGS="$OS2_LDFLAGS -L$_abs_out" \
         -DCLAMAV_RUST_PREBUILT="$_abs_out" \
         "-DCLAMAV_RUST_LINK_LIBS=rust_os2;pthread;socket;cx;m" \
-        -DENABLE_SHARED_LIB=OFF -DENABLE_STATIC_LIB=ON \
+        $_libmode \
         -DENABLE_TESTS=OFF -DENABLE_MILTER=OFF -DENABLE_CLAMONACC=OFF \
         -DENABLE_SYSTEMD=OFF -DENABLE_MAN_PAGES=OFF -DENABLE_DOXYGEN=OFF \
         -DENABLE_UNRAR=ON -DBYTECODE_RUNTIME=interpreter \
@@ -840,6 +854,16 @@ EOF_CU
         fi
     done
     [ -f "$CLAMAV_BUILD/clamscan/clamscan.exe" ] || die "clamscan.exe niet gebouwd"
+    _dlls=
+    if [ "${CLAMAV_DLL:-0}" = 1 ]; then
+        _dlls=$(clamav_list_dlls "$CLAMAV_BUILD")
+        [ -n "$_dlls" ] || die "geen DLL's gevonden in $CLAMAV_BUILD (CLAMAV_DLL=1)"
+        for _d in $_dlls; do
+            echo "    DLL  ${_d#$CLAMAV_BUILD/} ($(du -k "$_d" | cut -f1) KB)"
+            cp "$_d" "$CLAMAV_BUILD/clamscan/"
+        done
+        echo "    clamscan.exe: $(du -k "$CLAMAV_BUILD/clamscan/clamscan.exe" | cut -f1) KB"
+    fi
 
     # test: EICAR (md5-handtekening) en de PNG (fuzzy hash, via de Rust-code)
     say "test: clamscan op EICAR en een PNG (fuzzy_img via Rust)"
@@ -851,7 +875,9 @@ EOF_CU
     echo "schoon bestand" > "$_t/files/schoon.txt"
     echo "44d88612fea8a8f36de82e1278abb02f:68:Os2.Test.Eicar" > "$_t/db/os2test.hdb"
     echo "Os2.Test.FuzzyPng;Engine:150-255,Target:0;0;fuzzy_img#a2251515f24c7e5f" > "$_t/db/os2test.ldb"
-    "$CLAMAV_BUILD/clamscan/clamscan.exe" -d "$_t/db" "$_t/files" 2>&1 | tee "$LOGDIR/clamav-c-test.log" | sed 's/^/    /'
+    # vanuit de map van clamscan.exe (daar staan bij CLAMAV_DLL=1 de DLL's)
+    ( cd "$CLAMAV_BUILD/clamscan" && ./clamscan.exe -d "$_t/db" "$_t/files" ) 2>&1 \
+        | tee "$LOGDIR/clamav-c-test.log" | sed 's/^/    /'
     if grep -q "eicar.com: Os2.Test.Eicar.UNOFFICIAL FOUND" "$LOGDIR/clamav-c-test.log" &&
        grep -q "plaatje.png: Os2.Test.FuzzyPng.UNOFFICIAL FOUND" "$LOGDIR/clamav-c-test.log" &&
        grep -q "plaatje.bmp: OK" "$LOGDIR/clamav-c-test.log" &&
@@ -863,6 +889,38 @@ EOF_CU
     fi
 }
 
+
+# --- ClamAV als DLL (CLAMAV_DLL=1) ---------------------------------------------
+# De DLL's van ClamAV zelf (libclamav met het Rust-deel, libfreshclam) staan
+# niet in LIBPATH. Het script kopieert ze naast de programma's en start de
+# programma's vanuit die map: dat werkt als LIBPATH in CONFIG.SYS "." bevat
+# (standaard in ArcaOS).
+clamav_check_dot_libpath() {
+    _boot=
+    for _v in "${OS2_SHELL:-}" "${COMSPEC:-}"; do
+        case $_v in [A-Za-z]:*) _boot=$(echo "$_v" | cut -c1-2); break ;; esac
+    done
+    [ -n "$_boot" ] && [ -f "$_boot/CONFIG.SYS" ] || return 0
+    tr -d '\r' < "$_boot/CONFIG.SYS" | grep -i '^ *LIBPATH *=' | tail -n 1 \
+        | sed 's/^[^=]*=//' | tr ';' '\n' | grep -qx ' *\. *' \
+        || warn "LIBPATH in $_boot/CONFIG.SYS bevat geen \".\": de ClamAV-DLL's worden dan niet gevonden"
+}
+
+# alle ClamAV-DLL's in een map (build- of installatiemap), een per regel
+clamav_list_dlls() {
+    find "$1" -maxdepth 3 -iname '*.dll' 2>/dev/null \
+        | grep -iv '/os2-deptest/\|/clamscan/\|/os2-test/' | sort
+}
+
+# DLL's optioneel "code hoog" markeren (alleen ArcaOS; CLAMAV_HIGHMEM=1)
+clamav_highmem() {
+    [ "${CLAMAV_HIGHMEM:-0}" = 1 ] || return 0
+    command -v highmem >/dev/null 2>&1 || { warn "highmem niet gevonden (yum install highmem)"; return 0; }
+    for _hd in "$@"; do
+        highmem -c "$_hd" > /dev/null 2>&1 && echo "    highmem -c: ${_hd##*/}" \
+            || warn "highmem -c $_hd mislukt"
+    done
+}
 
 # --- ClamAV: installeren + echte database (freshclam) + scannen ---------------
 CLAMAV_DBDIR=${CLAMAV_DBDIR:-$CLAMAV_PREFIX/share/clamav}
@@ -882,6 +940,16 @@ step_clamav_db() {
     say "installeren naar $CLAMAV_PREFIX"
     run_logged clamav-install $_mk -C "$CLAMAV_BUILD" install
     _bin=$CLAMAV_PREFIX/bin
+    # DLL-build: CMake installeert de DLL's in lib/; de programma's vinden ze
+    # naast zich (bin/, en "." in LIBPATH)
+    _idlls=$(ls "$CLAMAV_PREFIX"/lib/*.[dD][lL][lL] 2>/dev/null)
+    if [ -n "$_idlls" ]; then
+        for _d in $_idlls; do
+            cp "$_d" "$_bin/" && echo "    DLL ${_d##*/} -> bin/"
+        done
+        clamav_highmem $(ls "$_bin"/*.[dD][lL][lL])
+    fi
+    cd "$_bin" || die "kan niet naar $_bin"
     mkdir -p "$CLAMAV_PREFIX/etc" "$CLAMAV_DBDIR" || die "kan mappen niet maken"
 
     _fc=$CLAMAV_PREFIX/etc/freshclam.conf
@@ -932,6 +1000,8 @@ step_clamav_clamd() {
     [ -n "$_clamd" ] || die "clamd.exe niet gevonden in $CLAMAV_PREFIX/sbin of bin (eerst: clamav-db)"
     [ -f "$_bin/clamdscan.exe" ] || die "clamdscan.exe niet gevonden in $_bin (eerst: clamav-db)"
     ls "$CLAMAV_DBDIR" 2>/dev/null | grep -q '^daily\.c[lv]d$' || die "eerst: clamav-db (database ontbreekt)"
+    # DLL-build: vanuit bin/ starten, daar staan de ClamAV-DLL's
+    ls "$_bin"/*.[dD][lL][lL] >/dev/null 2>&1 && { cd "$_bin" || die "kan niet naar $_bin"; }
 
     _cc=$CLAMAV_PREFIX/etc/clamd-os2test.conf
     say "clamd-os2test.conf schrijven"
@@ -1061,7 +1131,7 @@ pkg_setup() {
     if [ -n "$_boot" ] && [ -f "$_boot/CONFIG.SYS" ]; then
         _lp=$(tr -d '\r' < "$_boot/CONFIG.SYS" | sed -n 's/^[Ll][Ii][Bb][Pp][Aa][Tt][Hh][ ]*=[ ]*//p' | tail -n 1)
     fi
-    PKG_LIBPATH=$(echo "${BEGINLIBPATH:-};$_lp;${ENDLIBPATH:-};${UNIXROOT:+$UNIXROOT/usr/lib};/@unixroot/usr/lib;${DEP_LIBDIRS:-}" \
+    PKG_LIBPATH=$(echo "$CLAMAV_PREFIX/bin;$CLAMAV_PREFIX/lib;${BEGINLIBPATH:-};$_lp;${ENDLIBPATH:-};${UNIXROOT:+$UNIXROOT/usr/lib};/@unixroot/usr/lib;${DEP_LIBDIRS:-}" \
         | tr '\\' '/' | tr ' ' ';')
     echo "    zoekpad: $PKG_LIBPATH" > "$PKG_LOG"
     PKG_RPM=$(command -v rpm 2>/dev/null)
@@ -1110,7 +1180,7 @@ pkg_dlls() {
     _bindir=$1; _rpmlist=$2; shift 2
     : > "$_rpmlist"
     _todo=$("$PKG_LXI" "$@" 2>>"$PKG_LOG" | tr -d '\r' | cut -f2 | sort -u)
-    _seen=" "; PKG_BUNDLED=; _missing=
+    _seen=" "; PKG_BUNDLED=; PKG_OWN=; _missing=
     while [ -n "$_todo" ]; do
         _next=
         for _d in $_todo; do
@@ -1129,6 +1199,15 @@ pkg_dlls() {
             case $(echo "$_p" | tr 'a-z' 'A-Z') in
                 */OS2/DLL/*|*/OS2/*|*/MPTN/DLL/*|*/IBMCOM/*|*/ECS/DLL/*|*/TCPIP/DLL/*)
                     echo "    $_d: systeem ($_p)" >> "$PKG_LOG"; continue ;;
+            esac
+            # eigen DLL van ClamAV (DLL-build): altijd mee, geen RPM
+            case $_p in
+                "$CLAMAV_PREFIX"/*)
+                    echo "    $_d: ClamAV ($_p)" >> "$PKG_LOG"
+                    cp "$_p" "$_bindir/" || die "kopieren van $_p mislukt"
+                    PKG_OWN="$PKG_OWN ${_p##*/}"
+                    _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\n' ' ')"
+                    continue ;;
             esac
             _rpm=$(pkg_rpm_owner "$_p")
             if [ -n "$_rpm" ]; then
@@ -1180,7 +1259,7 @@ pkg_texts() {
     for _f in "$@"; do
         sed -e "s|@CLAMAV_VERSION@|$CLAMAV_VERSION|g" -e "s|@PKG_NAME@|$PKG_NAME|g" \
             -e "s|@KIT_VERSION@|$KIT_VERSION|g" -e "s|@BUILD_DATE@|$_date|g" \
-            -e "s|@YUM_LINE@|$PKG_YUM|g" \
+            -e "s|@YUM_LINE@|$PKG_YUM|g" -e "s|@OWN_DLLS@|$(echo ${PKG_OWN:-} | sed 's/^ *//')|g" \
             "$_src/$_f" | tr -d '\r' | sed 's/$/\r/' > "$_dst/$_f" \
             || die "$_f ontbreekt in de kit"
     done

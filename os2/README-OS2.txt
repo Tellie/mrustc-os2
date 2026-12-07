@@ -219,6 +219,20 @@ libstd met SSE2 (fix-011), daarna clamav t/m clamav-package:
    os2\build-os2.cmd rebuild
 Alleen de ClamAV-stappen achter elkaar: os2\build-os2.cmd clamav-all
 
+ClamAV als DLL (kit v045):
+   set CLAMAV_DLL=1
+   os2\build-os2.cmd clamav-all
+libclamav (met het Rust-deel, unrar en mspack) en libfreshclam worden DLL's
+(patch c-fix8: unrar/mspack geen eigen DLL maar statisch in de libclamav-DLL,
+UNRAR_LINKED; CMake kiest de korte DLL-namen; emxexp exporteert alles via
+OS2_USE_C_EMXEXP/OS2_USE_CXX_EMXEXP). De programma's worden klein; alleen
+sigtool linkt het Rust-deel nog statisch (fuzzy-hash-functies).
+De DLL's staan niet in LIBPATH: het script kopieert ze naast de programma's
+en start die vanuit hun map ("." moet in LIBPATH staan, standaard ArcaOS).
+Code hoog laden (alleen ArcaOS, nooit de data): set CLAMAV_HIGHMEM=1, of
+later met highmem -c <dll>; install.cmd van het pakket biedt het aan.
+Terug naar statisch: set CLAMAV_DLL=0 en clamav-all opnieuw.
+
 Pakketten (kit v043): ClamAV en Calamity apart
    os2\build-os2.cmd clamav-package     -> clamav-1.4.7-os2-r2.zip (zonder Qt)
    set CALAMITY_EXE=F:/calamity-os2/build-os2/calamity.exe
