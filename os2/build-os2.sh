@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v047
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v048
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -60,7 +60,9 @@
 #      CALAMITY_EXE    calamity-package: pad naar calamity.exe
 #      CALAMITY_SRC    calamity-package: broncode (LICENSE.md), standaard boven build-os2
 #      CALAMITY_REV    calamity-package: revisienummer (standaard 1)
-#      QT_PLUGINS_DIR  calamity-package: Qt-pluginmap (standaard <Qt>/plugins)
+#      CALAMITY_BUNDLE_QT=1  calamity-package: eigen Qt-DLL's en plugins meeleveren
+#                      (standaard niet: de gebruiker installeert Paul's Qt 6.8.x)
+#      QT_PLUGINS_DIR  calamity-package met CALAMITY_BUNDLE_QT=1: Qt-pluginmap
 #      PKG_NORPM=1     clamav-package: rpm niet raadplegen (alles meeleveren)
 #      CLAMAV_CMAKE_EXTRA  extra CMake-opties, bv. "-DOPENSSL_ROOT_DIR=..."
 #      DEP_LIBDIRS     extra mappen waarin clamav-c bzip2/iconv/curl zoekt,
@@ -69,7 +71,7 @@
 
 set -u
 
-KIT_VERSION=v047
+KIT_VERSION=v048
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1194,7 +1196,7 @@ pkg_dlls() {
     _bindir=$1; _rpmlist=$2; shift 2
     : > "$_rpmlist"
     _todo=$("$PKG_LXI" "$@" 2>>"$PKG_LOG" | tr -d '\r' | cut -f2 | sort -u)
-    _seen=" "; PKG_BUNDLED=; PKG_OWN=; _missing=
+    _seen=" "; PKG_BUNDLED=; PKG_OWN=; PKG_EXTERNAL=; _missing=
     while [ -n "$_todo" ]; do
         _next=
         for _d in $_todo; do
@@ -1205,6 +1207,13 @@ pkg_dlls() {
                 DOSCALLS|DOSCALL1|KBDCALLS|VIOCALLS|MOUCALLS|MSG|NLS|SESMGR|QUECALLS|PMWIN|PMGPI|PMSHAPI|PMSPL|PMCTLS|SO32DLL|TCP32DLL|TCPIP32)
                     echo "    $_d: systeem" >> "$PKG_LOG"; continue ;;
             esac
+            # DLL's die de gebruiker zelf installeert (bv. Paul's Qt 6): niet
+            # meeleveren en hun afhankelijkheden niet volgen
+            if [ -n "${PKG_EXTERNAL_RE:-}" ] && echo "$_d" | grep -Eq "$PKG_EXTERNAL_RE"; then
+                echo "    $_d: extern (niet meegeleverd)" >> "$PKG_LOG"
+                PKG_EXTERNAL="$PKG_EXTERNAL $_d"
+                continue
+            fi
             _p=$(pkg_find_dll "$_d")
             if [ -z "$_p" ]; then
                 echo "    $_d: NIET GEVONDEN" >> "$PKG_LOG"
@@ -1225,8 +1234,10 @@ pkg_dlls() {
             esac
             _rpm=$(pkg_rpm_owner "$_p")
             if [ -n "$_rpm" ]; then
-                echo "    $_d: RPM $_rpm ($_p)" >> "$PKG_LOG"
-                echo "$_d $_rpm" >> "$_rpmlist"
+                _rv=$("$PKG_RPM" -q --qf '%{VERSION}-%{RELEASE}' "$_rpm" 2>/dev/null | tr -d '\r' | head -n 1)
+                case $_rv in ""|*" "*) _rv=? ;; esac
+                echo "    $_d: RPM $_rpm $_rv ($_p)" >> "$PKG_LOG"
+                echo "$_d $_rpm $_rv" >> "$_rpmlist"
             else
                 echo "    $_d: meegeleverd ($_p)" >> "$PKG_LOG"
                 cp "$_p" "$_bindir/" || die "kopieren van $_p mislukt"
@@ -1255,8 +1266,17 @@ pkg_requirements() {
         echo "Install with:"
         echo "    $PKG_YUM"
         echo ""
-        echo "DLL            RPM package"
-        sort -u "$3" | awk '{ printf "%-14s %s\n", $1, $2 }'
+        echo "DLL            RPM package          built with version"
+        sort -u "$3" | awk '{ printf "%-14s %-20s %s\n", $1, $2, $3 }'
+        echo ""
+        echo "If a program does not start (SYS2070 or SYS1804), one of these packages"
+        echo "is probably older than the version it was built with. Update them with:"
+        echo "    $(echo "$PKG_YUM" | sed 's/yum install/yum upgrade/')"
+        if [ -n "$PKG_EXTERNAL" ]; then
+            echo ""
+            echo "${PKG_EXTERNAL_TEXT:-Not included, install separately:}"
+            echo "   $PKG_EXTERNAL"
+        fi
         if [ -n "$PKG_BUNDLED" ]; then
             echo ""
             echo "Included in bin\\ (no RPM package found on the build system):"
@@ -1345,7 +1365,7 @@ step_calamity_package() {
     fi
     _csrc=$(echo "$_csrc" | tr '\\' '/')
 
-    PKG_NAME=calamity-os2-r${CALAMITY_REV:-1}
+    PKG_NAME=calamity-os2-r${CALAMITY_REV:-2}
     _pkgdir=$ROOT/calamity-package
     _stage=$_pkgdir/$PKG_NAME
     say "pakket $PKG_NAME samenstellen in $_stage"
@@ -1357,13 +1377,23 @@ step_calamity_package() {
     done
     [ -f "$_stage/doc/LICENSE.md" ] || warn "LICENSE.md van Calamity niet gevonden (set CALAMITY_SRC=F:/calamity-os2)"
 
-    say "Qt-plugins en DLL-afhankelijkheden bepalen"
+    say "DLL-afhankelijkheden bepalen"
     pkg_setup "$_pkgdir" "$LOGDIR/calamity-package-dlls.log"
-    pkg_qt_plugins "$_stage/bin" "$_stage/bin/calamity.exe"
+    if [ "${CALAMITY_BUNDLE_QT:-0}" = 1 ]; then
+        # oude manier: eigen Qt-DLL's en platform-plugin meeleveren
+        pkg_qt_plugins "$_stage/bin" "$_stage/bin/calamity.exe"
+        PKG_EXTERNAL_RE=
+    else
+        # Qt 6 installeert de gebruiker zelf (Paul Smedley's Qt 6.8.x);
+        # install.cmd vraagt waar het staat
+        PKG_EXTERNAL_RE='^QT[56]'
+        PKG_EXTERNAL_TEXT="Qt 6 is not included: install Paul Smedley's Qt 6.8.x for OS/2 (qt6-6.8.x-os2-*.zip); install.cmd asks for its directory. Qt DLLs used:"
+    fi
     pkg_dlls "$_stage/bin" "$_pkgdir/rpm.txt" "$_stage/bin/calamity.exe" \
         $(find "$_stage/bin" -mindepth 2 -iname '*.dll' 2>/dev/null)
     pkg_requirements "$_stage/REQUIREMENTS.txt" "Calamity for OS/2" "$_pkgdir/rpm.txt"
     pkg_texts "$KIT_DIR/calamity/package" "$_stage" install.cmd README.txt LEESMIJ.txt
+    PKG_EXTERNAL_RE=; PKG_EXTERNAL_TEXT=
 
     _zip=$ROOT/$PKG_NAME.zip
     rm -f "$_zip"

@@ -15,9 +15,10 @@ Requirements
 ------------
 - ClamAV for OS/2 (clamav-@CLAMAV_VERSION@-os2-r2.zip or newer), installed
   and with a virus database (run freshclam once).
+- Qt 6 for OS/2: Paul Smedley's Qt 6.8.x (qt6-6.8.x-os2-*.zip), unpacked
+  anywhere. Qt is not included in this package.
 - The packages listed in REQUIREMENTS.txt, for example:
       @YUM_LINE@
-  Qt DLLs that are not available as RPM packages are included in bin\.
 
 
 Installation
@@ -25,8 +26,10 @@ Installation
 Unpack this zip file and run, in a CMD.EXE window:
     install.cmd
 The script asks for the directory of clamscan.exe (the bin directory of
-ClamAV; it is found automatically if it is in PATH), copies Calamity and
-its Qt files there and offers to create a desktop icon.
+ClamAV; it is found automatically if it is in PATH) and for the directory
+of Qt 6, copies calamity.exe next to clamscan.exe, writes calamity.cmd
+(sets BEGINLIBPATH and QT_PLUGIN_PATH for Qt 6 and starts Calamity) and
+offers to create a desktop icon that runs calamity.cmd.
 
 
 Notes
@@ -35,9 +38,9 @@ Notes
 - Settings, history and reports are kept in %HOME%\.calamity.
 - Without a system tray Calamity shows its window at startup, and closing
   the window ends the program.
-- Start Calamity with the desktop icon or from its own directory: the
-  included Qt DLLs are found there when LIBPATH in CONFIG.SYS starts with
-  "." (the ArcaOS default).
+- Always start Calamity with calamity.cmd (or the desktop icon); started
+  directly, calamity.exe does not find Qt 6. If you move or update Qt 6,
+  run install.cmd again or edit calamity.cmd.
 
 
 Licence and source code

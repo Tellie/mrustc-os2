@@ -219,6 +219,15 @@ libstd met SSE2 (fix-011), daarna clamav t/m clamav-package:
    os2\build-os2.cmd rebuild
 Alleen de ClamAV-stappen achter elkaar: os2\build-os2.cmd clamav-all
 
+Calamity-pakket r2 (kit v048): zonder Qt. De gebruiker installeert Paul's
+Qt 6.8.x (qt6-6.8.x-os2-*.zip); install.cmd vraagt die map en schrijft
+calamity.cmd (BEGINLIBPATH + QT_PLUGIN_PATH, start calamity.exe); het
+bureaubladicoon start calamity.cmd. Reden: een eigen Qt-build (gcc 15) gaf
+bij een tester SYS2070 QT6GUI->GCC1.___extendhfsf2 (oudere GCC1.DLL).
+Oude manier (Qt meeleveren): set CALAMITY_BUNDLE_QT=1.
+REQUIREMENTS.txt noemt nu per RPM-pakket de versie waarmee gebouwd is.
+ClamAV linkt met -static-libgcc (CLAMAV_RT_LDFLAGS), dus zonder GCC1.DLL.
+
 ClamAV als DLL (kit v045):
    set CLAMAV_DLL=1
    os2\build-os2.cmd clamav-all

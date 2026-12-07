@@ -4,7 +4,9 @@
 /* Usage (from CMD.EXE):  install.cmd [directory of clamscan.exe]          */
 /*                                                                         */
 /* Calamity is put next to clamscan.exe and freshclam.exe (the bin\        */
-/* directory of ClamAV), together with the Qt DLLs and plugins it needs.   */
+/* directory of ClamAV). It needs Qt 6 for OS/2 (Paul Smedley's Qt 6.8.x,  */
+/* qt6-6.8.x-os2-*.zip); this script asks where it is and writes           */
+/* calamity.cmd, which starts Calamity with that Qt.                       */
 '@echo off'
 call RxFuncAdd 'SysLoadFuncs', 'RexxUtil', 'SysLoadFuncs'
 call SysLoadFuncs
@@ -18,9 +20,11 @@ say 'Calamity for OS/2 - installation (package @PKG_NAME@)'
 say '====================================================='
 say ''
 say 'Calamity is installed in the bin directory of ClamAV, next to'
-say 'clamscan.exe. Install ClamAV for OS/2 first.'
+say 'clamscan.exe. It needs ClamAV for OS/2 and Qt 6 for OS/2'
+say '(Paul Smedley''s Qt 6.8.x).'
 say ''
 
+/* --- where is ClamAV? ----------------------------------------------------- */
 parse arg target
 target = strip(strip(target), 'B', '"')
 if target = '' then do
@@ -49,7 +53,34 @@ if stream(target'\clamscan.exe', 'c', 'query exists') = '' then do
     exit 1
 end
 
-/* --- copy bin\ (calamity.exe, Qt DLLs, platforms\, styles\) ------------ */
+/* --- where is Qt 6? --------------------------------------------------------- */
+qtdll = ''
+qtplug = ''
+guess = SysSearchPath('BEGINLIBPATH', 'QT6CORE.DLL')
+if guess = '' then guess = SysSearchPath('PATH', 'QT6CORE.DLL')
+if guess \= '' then guess = strip(filespec('drive', guess) || filespec('path', guess), 'T', '\')
+do forever
+    say ''
+    say 'Directory of Qt 6 for OS/2 (where you unpacked qt6-6.8.x-os2-*.zip,'
+    say 'or the directory that contains QT6CORE.DLL)?'
+    if guess \= '' then say '(press Enter to use 'guess')'
+    call charout , '> '
+    parse pull qt
+    qt = strip(strip(strip(qt), 'B', '"'), 'T', '\')
+    if qt = '' then qt = guess
+    if qt = '' then do
+        say 'No directory given; installation stopped.'
+        exit 1
+    end
+    if FindQt(qt) then leave
+    say 'QT6CORE.DLL and plugins\platforms were not found below 'qt'.'
+    guess = ''
+end
+say 'Qt 6 DLLs:    'qtdll
+say 'Qt 6 plugins: 'qtplug
+
+/* --- copy calamity.exe ------------------------------------------------------- */
+say ''
 say 'Copying Calamity to 'target' ...'
 call SysFileTree src'\bin\*', 'f.', 'FSO'
 do i = 1 to f.0
@@ -74,17 +105,25 @@ if d.0 > 0 then do
     end
 end
 
-/* --- does it start? -------------------------------------------------------- */
-/* (only checks that all DLLs are found; Calamity itself is not started)      */
-call SysFileTree target'\*.dll', 'q.', 'FO'
-if q.0 > 0 then 'SET BEGINLIBPATH='target
+/* --- calamity.cmd: start Calamity with this Qt --------------------------- */
+cs = target'\calamity.cmd'
+call SysFileDelete cs
+call lineout cs, '@echo off'
+call lineout cs, 'rem Start Calamity with Qt 6 from 'qtdll' (written by install.cmd)'
+call lineout cs, 'SET BEGINLIBPATH='qtdll';'target';%BEGINLIBPATH%'
+call lineout cs, 'SET QT_PLUGIN_PATH='qtplug
+call lineout cs, filespec('drive', target)
+call lineout cs, 'cd 'target
+call lineout cs, 'start "Calamity" /PM calamity.exe %1 %2 %3'
+call lineout cs
+say 'Written: 'cs
 
 /* --- desktop icon -------------------------------------------------------- */
 say ''
 call charout , 'Create a "Calamity" icon on the desktop? (Y/n) '
 parse pull answer
 if translate(left(strip(answer), 1)) \= 'N' then do
-    setup = 'EXENAME='target'\calamity.exe;STARTUPDIR='target';OBJECTID=<CLAMAV_CALAMITY>'
+    setup = 'EXENAME='cs';STARTUPDIR='target';PROGTYPE=WINDOWABLEVIO;MINIMIZED=YES;OBJECTID=<CLAMAV_CALAMITY>'
     if SysCreateObject('WPProgram', 'Calamity', '<WP_DESKTOP>', setup, 'R') then
         say 'Desktop icon created.'
     else
@@ -94,12 +133,55 @@ end
 say ''
 say 'Calamity is installed: 'target'\calamity.exe'
 say ''
-say 'Start it with the desktop icon, or from CMD.EXE in that directory:'
-say '    cd /d 'target
-say '    calamity'
-say 'If it does not start, install the packages from REQUIREMENTS.txt.'
+say 'Start it with the desktop icon or with:'
+say '    'cs
+say '(calamity.cmd sets BEGINLIBPATH and QT_PLUGIN_PATH for Qt 6.)'
+say 'If it does not start, see REQUIREMENTS.txt.'
 say 'Settings and reports are kept in %HOME%\.calamity.'
 exit 0
+
+/* Find QT6CORE.DLL and plugins\platforms below directory arg(1).
+   Sets qtdll and qtplug; returns 1 if both were found. */
+FindQt: procedure expose qtdll qtplug
+    parse arg root
+    qtdll = ''; qtplug = ''
+    do c = 1 to 3
+        select
+            when c = 1 then d = root
+            when c = 2 then d = root'\bin'
+            otherwise       d = root'\lib'
+        end
+        if stream(d'\QT6CORE.DLL', 'c', 'query exists') \= '' then do
+            qtdll = d
+            leave
+        end
+    end
+    if qtdll = '' then do
+        /* search deeper (e.g. qt6-6.8.5\bin) */
+        call SysFileTree root'\QT6CORE.DLL', 'q.', 'FSO'
+        if q.0 = 0 then return 0
+        qtdll = strip(filespec('drive', q.1) || filespec('path', q.1), 'T', '\')
+    end
+    /* plugins: next to the DLL directory, in its parent, or below root */
+    parent = filespec('drive', qtdll) || strip(filespec('path', qtdll), 'T', '\')
+    do c = 1 to 3
+        select
+            when c = 1 then p = qtdll'\plugins'
+            when c = 2 then p = parent'\plugins'
+            otherwise       p = root'\plugins'
+        end
+        call SysFileTree p'\platforms', 'x.', 'DO'
+        if x.0 > 0 then do
+            qtplug = p
+            return 1
+        end
+    end
+    call SysFileTree root'\platforms', 'x.', 'DSO'
+    if x.0 > 0 then do
+        qtplug = strip(filespec('drive', x.1) || filespec('path', x.1), 'T', '\')
+        return 1
+    end
+    return 0
 
 /* create a directory and all its parents; returns 1 on success */
 MakePath: procedure
