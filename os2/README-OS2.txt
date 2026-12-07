@@ -228,8 +228,7 @@ Oude manier (Qt meeleveren): set CALAMITY_BUNDLE_QT=1.
 REQUIREMENTS.txt noemt nu per RPM-pakket de versie waarmee gebouwd is.
 ClamAV linkt met -static-libgcc (CLAMAV_RT_LDFLAGS), dus zonder GCC1.DLL.
 
-ClamAV als DLL (kit v045):
-   set CLAMAV_DLL=1
+ClamAV als DLL (kit v045, standaard sinds kit v050):
    os2\build-os2.cmd clamav-all
 libclamav (met het Rust-deel, unrar en mspack) en libfreshclam worden DLL's
 (patch c-fix8: unrar/mspack geen eigen DLL maar statisch in de libclamav-DLL,
@@ -240,7 +239,8 @@ De DLL's staan niet in LIBPATH: het script kopieert ze naast de programma's
 en start die vanuit hun map ("." moet in LIBPATH staan, standaard ArcaOS).
 Na het bouwen worden de DLL's met "highmem -c" gemarkeerd (code hoog, nooit
 de data); uitzetten met set CLAMAV_HIGHMEM=0.
-Terug naar statisch: set CLAMAV_DLL=0 en clamav-all opnieuw.
+Statisch bouwen (oude manier, grote programma's): set CLAMAV_DLL=0 en
+clamav-all opnieuw, liefst met een eigen CLAMAV_BUILD en CLAMAV_PREFIX.
 
 Pakketten (kit v043): ClamAV en Calamity apart
    os2\build-os2.cmd clamav-package     -> clamav-1.4.7-os2-r2.zip (zonder Qt)

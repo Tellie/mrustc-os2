@@ -51,8 +51,9 @@
 #      CLAMAV_BUILD    bouwmap voor clamav-c (standaard <mrustc>/clamav-build)
 #      CLAMAV_PREFIX   installatiemap (standaard <mrustc>/clamav-install)
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
-#      CLAMAV_DLL=1    clamav-c: libclamav (met Rust, unrar, mspack) en libfreshclam
-#                      als DLL; de programma's worden dan klein (patch c-fix8)
+#      CLAMAV_DLL      clamav-c: standaard 1 = libclamav (met Rust, unrar, mspack)
+#                      en libfreshclam als DLL, de programma's worden klein
+#                      (patch c-fix8); CLAMAV_DLL=0 = alles statisch (oude manier)
 #      CLAMAV_HIGHMEM=0 clamav-c: de ClamAV-DLL's NIET met "highmem -c" markeren
 #                      (standaard worden ze na het bouwen gemarkeerd: code hoog)
 #      CLAMD_TCP_PORT  clamav-clamd: TCP-poort voor de test (standaard 3310)
@@ -71,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v049
+KIT_VERSION=v050
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -829,7 +830,7 @@ EOF_CU
         warn "curl: geen bibliotheek gevonden die een download doet (zie $_t/cu.log)"
     fi
 
-    if [ "${CLAMAV_DLL:-0}" = 1 ]; then
+    if [ "${CLAMAV_DLL:-1}" = 1 ]; then
         # libclamav (met unrar, mspack en het Rust-deel) en libfreshclam als
         # DLL; emxexp exporteert alle functies (patch c-fix8)
         _libmode="-DENABLE_SHARED_LIB=ON -DENABLE_STATIC_LIB=ON -DOS2_USE_C_EMXEXP=ON -DOS2_USE_CXX_EMXEXP=ON"
@@ -837,6 +838,7 @@ EOF_CU
         clamav_check_dot_libpath
     else
         _libmode="-DENABLE_SHARED_LIB=OFF -DENABLE_STATIC_LIB=ON"
+        say "ClamAV wordt statisch gebouwd (CLAMAV_DLL=0)"
     fi
     say "CMake configureren ($_gen) in $CLAMAV_BUILD"
     mkdir -p "$CLAMAV_BUILD"
@@ -884,7 +886,7 @@ EOF_CU
         fi
     fi
     _dlls=
-    if [ "${CLAMAV_DLL:-0}" = 1 ]; then
+    if [ "${CLAMAV_DLL:-1}" = 1 ]; then
         _dlls=$(clamav_list_dlls "$CLAMAV_BUILD")
         [ -n "$_dlls" ] || die "geen DLL's gevonden in $CLAMAV_BUILD (CLAMAV_DLL=1)"
         clamav_highmem $_dlls
