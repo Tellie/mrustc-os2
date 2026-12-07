@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v052
+KIT_VERSION=v053
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1324,6 +1324,29 @@ pkg_texts() {
     done
 }
 
+# lxlite op programma's en DLL's in het pakket: haalt de debug-informatie
+# weg en comprimeert de pagina's (clamscan.exe 4,5 MB -> 1 MB). Daarna
+# opnieuw "highmem -c" op de eigen DLL's (lxlite schrijft het bestand
+# opnieuw). Uitzetten: set PKG_LXLITE=0; opties: LXLITE_OPTS.
+# $1 = map, rest = bestandsnamen in die map
+pkg_lxlite() {
+    _lx_dir=$1; shift
+    [ "${PKG_LXLITE:-1}" = 1 ] || return 0
+    if ! command -v lxlite >/dev/null 2>&1; then
+        warn "lxlite niet gevonden: pakket zonder lxlite (yum install lxlite)"
+        return 0
+    fi
+    for _lx_f in "$@"; do
+        [ -f "$_lx_dir/$_lx_f" ] || continue
+        _lx_before=$(du -k "$_lx_dir/$_lx_f" | cut -f1)
+        if ( cd "$_lx_dir" && lxlite ${LXLITE_OPTS:-/B- /L- /CS} "$_lx_f" ) >> "$LOGDIR/lxlite.log" 2>&1; then
+            echo "    lxlite: $_lx_f ($_lx_before KB -> $(du -k "$_lx_dir/$_lx_f" | cut -f1) KB)"
+        else
+            warn "lxlite $_lx_f mislukt (zie $LOGDIR/lxlite.log)"
+        fi
+    done
+}
+
 step_clamav_package() {
     need_root
     _bin=$CLAMAV_PREFIX/bin
@@ -1359,6 +1382,14 @@ step_clamav_package() {
     say "DLL-afhankelijkheden bepalen"
     pkg_setup "$_pkgdir" "$LOGDIR/clamav-package-dlls.log"
     pkg_dlls "$_stage/bin" "$_pkgdir/rpm.txt" "$_stage"/bin/*.exe "$_stage"/sbin/*.exe
+    say "lxlite (debug-informatie weg, comprimeren)"
+    : > "$LOGDIR/lxlite.log"
+    pkg_lxlite "$_stage/bin" $(cd "$_stage/bin" && ls *.exe 2>/dev/null) $PKG_OWN
+    pkg_lxlite "$_stage/sbin" $(cd "$_stage/sbin" && ls *.exe 2>/dev/null)
+    if [ -n "$PKG_OWN" ]; then
+        _hm=; for _o in $PKG_OWN; do _hm="$_hm $_stage/bin/$_o"; done
+        clamav_highmem $_hm
+    fi
     pkg_requirements "$_stage/REQUIREMENTS.txt" "ClamAV $CLAMAV_VERSION for OS/2" "$_pkgdir/rpm.txt"
     pkg_texts "$KIT_DIR/clamav/package" "$_stage" install.cmd README.txt LEESMIJ.txt
 
@@ -1393,6 +1424,8 @@ step_calamity_package() {
     rm -rf "$_pkgdir"
     mkdir -p "$_stage/bin" "$_stage/doc" || die "kan $_stage niet maken"
     cp "$_cal" "$_stage/bin/calamity.exe" || die "kopieren van $_cal mislukt"
+    : > "$LOGDIR/lxlite.log"
+    pkg_lxlite "$_stage/bin" calamity.exe
     for _f in LICENSE.md README.md README-OS2.md; do
         [ -f "$_csrc/$_f" ] && cp "$_csrc/$_f" "$_stage/doc/"
     done

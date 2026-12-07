@@ -348,3 +348,10 @@ Bekende aandachtspunten
   libcx-devel).
 
 Stuur bij problemen de betreffende log uit os2\logs\ mee.
+
+lxlite (kit v053): clamav-package en calamity-package draaien lxlite op de
+programma's en de eigen DLL's in het pakket (debug-informatie weg, pagina's
+gecomprimeerd; clamscan.exe 4,5 MB -> 1 MB) en daarna opnieuw highmem -c op
+de eigen DLL's. Opties: LXLITE_OPTS (standaard "/B- /L- /CS"); uitzetten
+met set PKG_LXLITE=0. De bestanden in de bouw- en installatiemap blijven
+ongewijzigd. Log: os2\logs\lxlite.log.
