@@ -364,3 +364,6 @@ PRIVATE; libfreshclam, sigtool en clambc halen de Rust-functies dan uit
 clamav12.dll in plaats van een eigen kopie (freshcl3.dll 18 MB, sigtool en
 clambc 16 MB werden zo klein als de andere). Zonder de lijst (geen
 clamav_rust.h) blijft de oude manier van c-fix9.
+Patch c-fix11 (kit v055): de systeembibliotheken uit CLAMAV_RUST_LINK_LIBS
+(pthread, socket, cx, m) blijven PUBLIC aan libclamav hangen; zonder -lcx
+miste clamdscan getaddrinfo/freeaddrinfo/gai_strerror.

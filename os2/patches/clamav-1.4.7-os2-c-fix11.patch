@@ -1,0 +1,16 @@
+--- a/libclamav/CMakeLists.txt	2026-12-07 18:48:32.761102343 +0100
++++ b/libclamav/CMakeLists.txt	2026-12-07 18:57:08.932497570 +0100
+@@ -557,6 +557,13 @@
+             set(CMAKE_${_lang}_CREATE_SHARED_LIBRARY "${_rule2}")
+         endforeach()
+         target_link_libraries( clamav PRIVATE ClamAV::libclamav_rust )
++        # the system libraries in CLAMAV_RUST_LINK_LIBS (socket, cx, ...)
++        # stay PUBLIC: the programs need them too (getaddrinfo is in libcx)
++        set(_rs_syslibs ${CLAMAV_RUST_LINK_LIBS})
++        list(REMOVE_ITEM _rs_syslibs rust_os2)
++        if(_rs_syslibs)
++            target_link_libraries( clamav INTERFACE ${_rs_syslibs} )
++        endif()
+         target_include_directories( clamav INTERFACE
+             $<TARGET_PROPERTY:ClamAV::libclamav_rust,INTERFACE_INCLUDE_DIRECTORIES> )
+     elseif(C_OS2)
