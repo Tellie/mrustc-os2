@@ -229,8 +229,8 @@ OS2_USE_C_EMXEXP/OS2_USE_CXX_EMXEXP). De programma's worden klein; alleen
 sigtool linkt het Rust-deel nog statisch (fuzzy-hash-functies).
 De DLL's staan niet in LIBPATH: het script kopieert ze naast de programma's
 en start die vanuit hun map ("." moet in LIBPATH staan, standaard ArcaOS).
-Code hoog laden (alleen ArcaOS, nooit de data): set CLAMAV_HIGHMEM=1, of
-later met highmem -c <dll>; install.cmd van het pakket biedt het aan.
+Na het bouwen worden de DLL's met "highmem -c" gemarkeerd (code hoog, nooit
+de data); uitzetten met set CLAMAV_HIGHMEM=0.
 Terug naar statisch: set CLAMAV_DLL=0 en clamav-all opnieuw.
 
 Pakketten (kit v043): ClamAV en Calamity apart

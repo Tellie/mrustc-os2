@@ -1,6 +1,6 @@
 #!/bin/sh
 # ===========================================================================
-#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v045
+#  mrustc (v0.12.0) voor OS/2 / ArcaOS  -  bouwscript, kit v046
 #
 #  Aanroepen vanuit de mrustc-bronmap (waar Makefile en minicargo.mk staan):
 #      sh os2/build-os2.sh <stap>
@@ -51,8 +51,8 @@
 #      CLAMAV_DBDIR    map voor de virusdatabase (standaard <prefix>/share/clamav)
 #      CLAMAV_DLL=1    clamav-c: libclamav (met Rust, unrar, mspack) en libfreshclam
 #                      als DLL; de programma's worden dan klein (patch c-fix8)
-#      CLAMAV_HIGHMEM=1 clamav-db: code van de ClamAV-DLL's met "highmem -c" hoog
-#                      laden (alleen ArcaOS; install.cmd biedt het ook aan)
+#      CLAMAV_HIGHMEM=0 clamav-c: de ClamAV-DLL's NIET met "highmem -c" markeren
+#                      (standaard worden ze na het bouwen gemarkeerd: code hoog)
 #      CLAMD_TCP_PORT  clamav-clamd: TCP-poort voor de test (standaard 3310)
 #      PKG_REV         revisienummer van het pakket (standaard 2)
 #      CALAMITY_EXE    calamity-package: pad naar calamity.exe
@@ -67,7 +67,7 @@
 
 set -u
 
-KIT_VERSION=v045
+KIT_VERSION=v046
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -858,6 +858,7 @@ EOF_CU
     if [ "${CLAMAV_DLL:-0}" = 1 ]; then
         _dlls=$(clamav_list_dlls "$CLAMAV_BUILD")
         [ -n "$_dlls" ] || die "geen DLL's gevonden in $CLAMAV_BUILD (CLAMAV_DLL=1)"
+        clamav_highmem $_dlls
         for _d in $_dlls; do
             echo "    DLL  ${_d#$CLAMAV_BUILD/} ($(du -k "$_d" | cut -f1) KB)"
             cp "$_d" "$CLAMAV_BUILD/clamscan/"
@@ -912,9 +913,10 @@ clamav_list_dlls() {
         | grep -iv '/os2-deptest/\|/clamscan/\|/os2-test/' | sort
 }
 
-# DLL's optioneel "code hoog" markeren (alleen ArcaOS; CLAMAV_HIGHMEM=1)
+# DLL's "code hoog" markeren zodra ze gebouwd zijn (standaard aan bij
+# CLAMAV_DLL=1; uitzetten met CLAMAV_HIGHMEM=0). Alleen de code, nooit de data.
 clamav_highmem() {
-    [ "${CLAMAV_HIGHMEM:-0}" = 1 ] || return 0
+    [ "${CLAMAV_HIGHMEM:-1}" = 1 ] || return 0
     command -v highmem >/dev/null 2>&1 || { warn "highmem niet gevonden (yum install highmem)"; return 0; }
     for _hd in "$@"; do
         highmem -c "$_hd" > /dev/null 2>&1 && echo "    highmem -c: ${_hd##*/}" \
@@ -944,10 +946,10 @@ step_clamav_db() {
     # naast zich (bin/, en "." in LIBPATH)
     _idlls=$(ls "$CLAMAV_PREFIX"/lib/*.[dD][lL][lL] 2>/dev/null)
     if [ -n "$_idlls" ]; then
+        # (de DLL's zijn bij clamav-c al met highmem -c gemarkeerd)
         for _d in $_idlls; do
             cp "$_d" "$_bin/" && echo "    DLL ${_d##*/} -> bin/"
         done
-        clamav_highmem $(ls "$_bin"/*.[dD][lL][lL])
     fi
     cd "$_bin" || die "kan niet naar $_bin"
     mkdir -p "$CLAMAV_PREFIX/etc" "$CLAMAV_DBDIR" || die "kan mappen niet maken"

@@ -130,24 +130,6 @@ if rc \= 0 then do
     exit 1
 end
 
-/* --- load the code of ClamAV's own DLLs high (ArcaOS) ------------------ */
-owndlls = '@OWN_DLLS@'
-if owndlls \= '' then do
-    say ''
-    say 'The code of ClamAV''s own DLLs ('owndlls') can be loaded above'
-    say '512 MB. This saves low shared memory, but only do it on ArcaOS'
-    say '(it uses "highmem -c", which marks the code, never the data).'
-    call charout , 'Mark the code of these DLLs to load high? (y/N) '
-    parse pull answer
-    if translate(left(strip(answer), 1)) = 'Y' then do
-        if SysSearchPath('PATH', 'highmem.exe') = '' then
-            say 'highmem.exe not found; install it with: yum install highmem'
-        else do w = 1 to words(owndlls)
-            'highmem -c 'target'\bin\'word(owndlls, w)
-        end
-    end
-end
-
 /* --- virus database ---------------------------------------------------- */
 say ''
 call charout , 'Download the virus database now with freshclam (about 110 MB)? (Y/n) '
