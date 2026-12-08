@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v056
+KIT_VERSION=v057
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs

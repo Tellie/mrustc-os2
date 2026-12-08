@@ -1,0 +1,54 @@
+--- a/libclamav/fmap.c	2026-12-07 18:21:43.147688857 +0100
++++ b/libclamav/fmap.c	2026-12-08 07:11:10.756567416 +0100
+@@ -44,6 +44,27 @@
+ #include <pthread.h>
+ #endif
+ 
++#ifdef __OS2__
++/* OS/2 port: the file buffer of an fmap comes straight from DosAllocMem
++ * (high memory, OBJ_ANY) and goes back with DosFreeMem, instead of
++ * malloc()/free(). Many large per-file buffers otherwise grow and fragment
++ * the C heap, and kLIBC's heap falls back to the low (shared) arena once
++ * high memory is full. */
++#define INCL_DOSMEMMGR
++#define INCL_DOSERRORS
++#include <os2.h>
++static void *os2_fmap_alloc(size_t sz)
++{
++    PVOID p = NULL;
++    if (sz == 0 || sz > 0x7fffffffUL)
++        return NULL;
++    if (DosAllocMem(&p, sz, PAG_READ | PAG_WRITE | PAG_COMMIT | OBJ_ANY) != NO_ERROR &&
++        DosAllocMem(&p, sz, PAG_READ | PAG_WRITE | PAG_COMMIT) != NO_ERROR)
++        return NULL;
++    return p;
++}
++#endif
++
+ #include "clamav.h"
+ #include "others.h"
+ #include "str.h"
+@@ -333,7 +354,11 @@
+             if (m->aging) {
+                 unmap_mmap(m);
+             } else {
++#ifdef __OS2__
++                DosFreeMem((PVOID)m->data);
++#else
+                 free((void *)m->data);
++#endif
+             }
+             m->data = NULL;
+         }
+@@ -409,7 +434,11 @@
+     }
+ #endif /* ANONYMOUS_MAP */
+     if (!use_aging) {
++#ifdef __OS2__
++        m->data = (fmap_t *)os2_fmap_alloc(mapsz);
++#else
+         m->data = (fmap_t *)cli_max_malloc(mapsz);
++#endif
+     }
+     if (!m->data) {
+         cli_warnmsg("fmap: map allocation failed\n");

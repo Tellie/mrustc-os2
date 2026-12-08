@@ -367,3 +367,10 @@ clamav_rust.h) blijft de oude manier van c-fix9.
 Patch c-fix11 (kit v055): de systeembibliotheken uit CLAMAV_RUST_LINK_LIBS
 (pthread, socket, cx, m) blijven PUBLIC aan libclamav hangen; zonder -lcx
 miste clamdscan getaddrinfo/freeaddrinfo/gai_strerror.
+Patch c-fix12 (kit v057): fmap (de buffer waarin ClamAV elk gescand bestand
+leest, tot MaxFileSize) komt op OS/2 rechtstreeks van DosAllocMem (OBJ_ANY)
+en gaat terug met DosFreeMem, in plaats van malloc/free. ClamAV vond op OS/2
+geen mmap() (dat zit in libcx), dus alle bestandsbuffers kwamen uit de
+C-heap; bij clamd met veel bestanden groeide die heap tot >1,3 GB en viel
+kLIBC terug op het lage geheugen (Rémy: Theseus, LIBCN0-heapblokken van
+80 MB onder 512 MB, "Can't allocate memory" in clamd.log).
