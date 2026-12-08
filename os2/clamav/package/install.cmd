@@ -81,6 +81,13 @@ if stream(cc, 'c', 'query exists') = '' then do
     call lineout cc, 'TemporaryDirectory 'fwd'/tmp'
     call lineout cc, 'Foreground yes'
     call lineout cc, 'LogTime yes'
+    call lineout cc, '# Memory on OS/2: the database takes ~0.7 GB, every scanning thread'
+    call lineout cc, '# can use up to a few hundred MB more. 3 threads is safe with'
+    call lineout cc, '# VIRTUALADDRESSLIMIT=2944 or more; use 2 with less high memory.'
+    call lineout cc, 'MaxThreads 3'
+    call lineout cc, '# Reload a new database after unloading the old one (two copies'
+    call lineout cc, '# do not fit in 32-bit OS/2); scans wait during the reload.'
+    call lineout cc, 'ConcurrentDatabaseReload no'
     call lineout cc
     say 'Written: 'cc
 end

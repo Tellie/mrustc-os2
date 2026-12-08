@@ -72,6 +72,13 @@ script tools\clamdtest.cmd shows how, and prints clamd's raw replies:
     tools\clamdtest.cmd C:\some\file 127.0.0.1 3310
 (clamd.conf: "TCPSocket 3310" and "TCPAddr 127.0.0.1")
 
+Memory: clamd keeps the database in high memory (~0.7 GB), and every
+scanning thread can use up to a few hundred MB more during a scan. The
+clamd.conf written by install.cmd therefore has "MaxThreads 3" (safe with
+VIRTUALADDRESSLIMIT=2944 or more in CONFIG.SYS; use 2 with less) and
+"ConcurrentDatabaseReload no" (two copies of the database do not fit;
+scans wait during a reload). Thanks to Remy Dodin for the measurements.
+
 clamd listens on the local socket \socket\tmp\clamd.sock (setting
 "LocalSocket /tmp/clamd.sock"). Stop it by closing its session.
 

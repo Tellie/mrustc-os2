@@ -37,4 +37,9 @@ Gebruik
     clamd-start                  daemon starten (geminimaliseerde sessie)
     clamdscan C:\HOME            scannen via clamd
 
+Geheugen: clamd houdt de database in het hoge geheugen (~0,7 GB) en elke
+scanthread kan tijdens een scan nog enkele honderden MB gebruiken. De
+clamd.conf van install.cmd heeft daarom "MaxThreads 3" (veilig met
+VIRTUALADDRESSLIMIT=2944 of meer; anders 2) en "ConcurrentDatabaseReload no".
+
 Zie README.txt (Engels) voor meer informatie, licenties en broncode.

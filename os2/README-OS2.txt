@@ -379,3 +379,8 @@ Kit v058: de ClamAV-DLL's worden ook met -Zhigh-mem gelinkt
 in het lage geheugen (Theseus: LIBCN0-heapblokken alleen onder 512 MB,
 hoge heap bleef 16 MB), en na twee bestanden gaf clamd "Can't allocate
 memory".
+Kit v059: patch c-fix13 laat clamd na een scan (als de laatste thread klaar
+is) en na een database-reload _heapmin() aanroepen, zodat kLIBC vrije
+heapsegmenten aan het eind teruggeeft. install.cmd zet in een nieuwe
+clamd.conf "MaxThreads 3" en "ConcurrentDatabaseReload no" (metingen van
+Rémy: 4 threads gebruiken tot ~1 GB heap, twee databases passen niet).
