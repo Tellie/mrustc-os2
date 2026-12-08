@@ -72,7 +72,7 @@
 
 set -u
 
-KIT_VERSION=v057
+KIT_VERSION=v058
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -92,6 +92,10 @@ OS2_CXXFLAGS=${OS2_CXXFLAGS--g0}
 # testprogramma's, ClamAV): geen afhankelijkheid van GCC1.DLL, dus geen
 # problemen als gcc 15.2/15.3 en de GCC1.DLL van de gebruiker verschillen
 OS2_LDFLAGS=${OS2_LDFLAGS--Zhigh-mem -Zstack 0x8000 -static-libgcc}
+# DLL's (clamav12.dll, freshcl3.dll) ook met -Zhigh-mem: anders zet de C-
+# runtime van de DLL de heap in het lage geheugen, ook als de exe -Zhigh-mem
+# heeft (Rémy, Theseus: LIBCN0-heap groeide alleen onder 512 MB)
+OS2_DLL_LDFLAGS=${OS2_DLL_LDFLAGS--Zhigh-mem}
 # ClamAV-programma's en -DLL's: libgcc statisch, zodat ze niet afhangen van de
 # versie van GCC1.DLL bij de gebruiker (die met een nieuwere gcc gebouwd zijn,
 # kunnen anders functies missen: SYS2070 ... GCC1.___xxx, code 127)
@@ -859,7 +863,7 @@ EOF_CU
         -DCMAKE_C_FLAGS="-O2 -msse2 -mfpmath=sse" \
         -DCMAKE_CXX_FLAGS="-O2 -msse2 -mfpmath=sse" \
         -DCMAKE_EXE_LINKER_FLAGS="$OS2_LDFLAGS $CLAMAV_RT_LDFLAGS -L$_abs_out" \
-        -DCMAKE_SHARED_LINKER_FLAGS="$CLAMAV_RT_LDFLAGS -L$_abs_out" \
+        -DCMAKE_SHARED_LINKER_FLAGS="$OS2_DLL_LDFLAGS $CLAMAV_RT_LDFLAGS -L$_abs_out" \
         -DCLAMAV_RUST_PREBUILT="$_abs_out" \
         "-DCLAMAV_RUST_LINK_LIBS=rust_os2;pthread;socket;cx;m" \
         $_libmode \

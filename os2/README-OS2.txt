@@ -374,3 +374,8 @@ geen mmap() (dat zit in libcx), dus alle bestandsbuffers kwamen uit de
 C-heap; bij clamd met veel bestanden groeide die heap tot >1,3 GB en viel
 kLIBC terug op het lage geheugen (Rémy: Theseus, LIBCN0-heapblokken van
 80 MB onder 512 MB, "Can't allocate memory" in clamd.log).
+Kit v058: de ClamAV-DLL's worden ook met -Zhigh-mem gelinkt
+(OS2_DLL_LDFLAGS). Zonder die vlag kwam de C-heap van clamd in de DLL-build
+in het lage geheugen (Theseus: LIBCN0-heapblokken alleen onder 512 MB,
+hoge heap bleef 16 MB), en na twee bestanden gaf clamd "Can't allocate
+memory".
