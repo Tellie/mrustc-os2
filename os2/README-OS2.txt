@@ -387,3 +387,6 @@ Rémy: 4 threads gebruiken tot ~1 GB heap, twee databases passen niet).
 Kit v060: de clamd.conf van install.cmd bevat uitgecommentarieerde
 voorbeelden (TCP 127.0.0.1:3310, timeouts voor lange scans, limieten,
 ExcludePath als reguliere expressie, LogFile), naar Rémy's instellingen.
+Kit v061: install.cmd kan clamav12.dll en freshcl3.dll naar een map in
+LIBPATH verplaatsen (voorstel %UNIXROOT%\usr\local\lib als die in LIBPATH
+van CONFIG.SYS staat); dan is BEGINLIBPATH niet meer nodig (Rémy's widget).

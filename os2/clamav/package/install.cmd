@@ -114,8 +114,58 @@ if stream(cc, 'c', 'query exists') = '' then do
 end
 else say 'Kept existing: 'cc
 
+/* --- ClamAV's own DLLs: optionally into a LIBPATH directory ------------- */
+/* Then every program (also a GUI or desktop widget that starts clamd or   */
+/* freshclam itself) finds them without BEGINLIBPATH.                      */
+own = ''
+do w = 1 to 2
+    f = word('clamav12.dll freshcl3.dll', w)
+    if stream(target'\bin\'f, 'c', 'query exists') \= '' then own = own f
+end
+if own \= '' then do
+    lp = LibPath()
+    ur = value('UNIXROOT', , 'OS2ENVIRONMENT')
+    if ur = '' then ur = 'C:'
+    sugg = ur'\usr\local\lib'
+    say ''
+    say 'ClamAV uses its own DLLs:'own
+    say 'They can stay in 'target'\bin (the helper scripts set BEGINLIBPATH),'
+    say 'or be moved to a directory in LIBPATH, so that every program finds'
+    say 'them without BEGINLIBPATH (for example a GUI or desktop widget).'
+    if InList(sugg, lp) then say 'Suggestion: 'sugg' (it is in LIBPATH).'
+    else sugg = ''
+    say 'Directory in LIBPATH (Enter = keep them in bin\):'
+    call charout , '> '
+    parse pull libdir
+    libdir = strip(strip(strip(libdir), 'B', '"'), 'T', '\')
+    if libdir \= '' & translate(libdir) \= translate(target'\bin') then do
+        if \InList(libdir, lp) then do
+            say 'Note: 'libdir' is not in LIBPATH in CONFIG.SYS. Add it there'
+            say '(and reboot), or the programs will not start.'
+        end
+        if MakePath(libdir) then do
+            ok = 1
+            do w = 1 to words(own)
+                f = word(own, w)
+                '@copy 'target'\bin\'f' 'libdir'\'f' >nul'
+                if rc \= 0 then do
+                    say 'ERROR: could not copy 'f' to 'libdir' (is clamd or another'
+                    say 'ClamAV program still running? Stop it and run install.cmd again).'
+                    ok = 0
+                end
+            end
+            if ok then do
+                do w = 1 to words(own)
+                    call SysFileDelete target'\bin\'word(own, w)
+                end
+                say 'Moved'own' to 'libdir'.'
+            end
+        end
+    end
+end
+
 /* --- helper scripts ---------------------------------------------------- */
-/* DLLs without an RPM package are shipped in bin\ */
+/* DLLs without an RPM package (and ClamAV's own) are shipped in bin\ */
 call SysFileTree target'\bin\*.dll', 'd.', 'FO'
 hasdll = (d.0 > 0)
 call SysFileTree target'\bin\calamity.exe', 'g.', 'FO'
@@ -197,6 +247,30 @@ say '    clamdscan C:\HOME            scan via the daemon'
 say ''
 say 'See 'target'\README.txt for more information.'
 exit 0
+
+/* LIBPATH from CONFIG.SYS on the boot drive (upper case, ";"-separated) */
+LibPath: procedure
+    bd = ''
+    if RxFuncQuery('SysBootDrive') = 0 then bd = SysBootDrive()
+    if bd = '' then bd = left(value('COMSPEC', , 'OS2ENVIRONMENT'), 2)
+    cfg = bd'\CONFIG.SYS'
+    lp = ''
+    do while lines(cfg) > 0
+        l = strip(linein(cfg))
+        if translate(left(l, 8)) = 'LIBPATH=' then lp = translate(substr(l, 9))
+    end
+    call stream cfg, 'c', 'close'
+    return lp
+
+/* is directory d in the ";"-list lp? (case-insensitive, "\" at the end ignored) */
+InList: procedure
+    parse arg d, lp
+    d = translate(strip(d, 'T', '\'))
+    do while lp \= ''
+        parse var lp e ';' lp
+        if strip(strip(e), 'T', '\') = d then return 1
+    end
+    return 0
 
 /* create a directory and all its parents; returns 1 on success */
 MakePath: procedure

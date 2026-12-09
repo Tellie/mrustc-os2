@@ -87,12 +87,16 @@ Notes
 -----
 - Loading the full database needs a lot of memory (roughly 1 GB); the
   programs are built with high memory support.
-- ClamAV's own DLLs in bin\ (the engine with its Rust part, and
-  libfreshclam) are found next to the programs; this needs "." in LIBPATH
-  (the ArcaOS default) or <ClamAV>\clamav-env.cmd. Their code is marked to
-  load above 512 MB ("highmem -c"), which saves low shared memory. On a
-  system where that causes problems, undo it with:
-      highmem -u <ClamAV>\bin\<dll>       (yum install highmem)
+- ClamAV's own DLLs (clamav12.dll: the engine with its Rust part, and
+  freshcl3.dll) are in bin\, and clamav-env.cmd / clamd-start.cmd set
+  BEGINLIBPATH so the programs find them. install.cmd can instead move
+  them to a directory in LIBPATH (for example %UNIXROOT%\usr\local\lib);
+  then every program finds them without BEGINLIBPATH, also a GUI or
+  desktop widget that starts clamd or freshclam itself. Stop clamd before
+  installing an update over DLLs in LIBPATH. Their code is marked to load
+  above 512 MB ("highmem -c"), which saves low shared memory. On a system
+  where that causes problems, undo it with:
+      highmem -u <dir>\clamav12.dll       (yum install highmem)
 - The OnAccess scanner (clamonacc) and clamav-milter are not included.
 - User switching (User / DatabaseOwner) is not supported on OS/2.
 
