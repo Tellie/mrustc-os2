@@ -74,7 +74,7 @@
 
 set -u
 
-KIT_VERSION=v065
+KIT_VERSION=v066
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1156,7 +1156,9 @@ pkg_find_dll() {
     _fd_old=$IFS; IFS=';'
     for _fd_d in $PKG_LIBPATH; do
         IFS=$_fd_old
-        if [ -n "$_fd_d" ] && [ -d "$_fd_d" ]; then
+        # [ -f ] is op OS/2 niet hoofdlettergevoelig: eerst zonder fork
+        # testen, pas daarna de echte schrijfwijze opzoeken (voor rpm)
+        if [ -n "$_fd_d" ] && [ -f "$_fd_d/$1.dll" ]; then
             _fd_n=$(ls "$_fd_d" 2>/dev/null | tr -d '\r' | grep -ix "$1\.dll" | head -n 1)
             if [ -n "$_fd_n" ] && [ -f "$_fd_d/$_fd_n" ]; then
                 echo "$_fd_d/$_fd_n"; return 0
@@ -1264,7 +1266,13 @@ pkg_dlls() {
         echo "    rpm-database veranderd: DLL-controle opnieuw"
         rm -f "$PKG_CACHE"
     fi
-    [ -f "$PKG_CACHE" ] && echo "    rpm-uitkomsten uit $PKG_CACHE (opnieuw: set PKG_RECHECK=1)"
+    _tab=$(printf '\t'); _cr=$(printf '\r'); _nl='
+'
+    _cache=$_nl
+    if [ -f "$PKG_CACHE" ]; then
+        echo "    rpm-uitkomsten uit $PKG_CACHE (opnieuw: set PKG_RECHECK=1)"
+        _cache="$_nl$(tr -d '\r' < "$PKG_CACHE")$_nl"
+    fi
     _todo=$("$PKG_LXI" "$@" 2>>"$PKG_LOG" | tr -d '\r' | cut -f2 | sort -u)
     _seen=" "; PKG_BUNDLED=; PKG_OWN=; PKG_EXTERNAL=; _missing=
     while [ -n "$_todo" ]; do
@@ -1272,7 +1280,7 @@ pkg_dlls() {
         for _d in $_todo; do
             # kLIBC-tools schrijven in tekstmodus CRLF; een CR mag nooit in
             # de naam blijven (anders: "LIBCN0<CR>: NIET GEVONDEN")
-            _d=$(printf '%s' "$_d" | tr -d '\r')
+            _d=${_d%"$_cr"}
             [ -n "$_d" ] || continue
             case "$_seen" in *" $_d "*) continue ;; esac
             _seen="$_seen$_d "
@@ -1307,9 +1315,15 @@ pkg_dlls() {
                     continue ;;
             esac
             # rpm is traag: uitkomst per DLL-pad bewaren in PKG_CACHE
-            _cl=$(tr -d '\r' < "$PKG_CACHE" 2>/dev/null | awk -F'\t' -v p="$_p" '$1 == p { print; exit }')
+            # (opzoeken zonder fork: kLIBC-sh houdt niet van honderden forks)
+            case "$_cache" in
+                *"$_nl$_p$_tab"*)
+                    _cl=${_cache#*"$_nl$_p$_tab"}; _cl=${_cl%%"$_nl"*}
+                    _rpm=${_cl%%"$_tab"*}; _rv=${_cl#*"$_tab"} ;;
+                *) _cl= ;;
+            esac
             if [ -n "$_cl" ]; then
-                _rpm=$(printf '%s' "$_cl" | cut -f2); _rv=$(printf '%s' "$_cl" | cut -f3)
+                :
             else
                 _rpm=$(pkg_rpm_owner "$_p"); _rv=
                 if [ -n "$_rpm" ]; then
