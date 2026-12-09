@@ -31,6 +31,10 @@
 #      calamity-package  apart pakket calamity-os2-r<N>.zip met de Qt-GUI
 #                 Calamity (CALAMITY_EXE=pad naar calamity.exe), Qt-DLL's en
 #                 platform-plugin, install.cmd die hem bij ClamAV zet
+#      clamav-rpm RPM-bronnen klaarzetten: clamav.spec (os2/rpm) in SPECS, de
+#                 ClamAV-tarball, patches, configs en het voorgebouwde Rust-deel
+#                 (clamav-rust-os2-<versie>.zip) in SOURCES; met RPM_BUILD=1
+#                 meteen rpmbuild -ba
 #      clamav-all clamav t/m clamav-package achter elkaar
 #      rebuild    na een nieuwe kit: mrustc opnieuw, uitvoermap wissen, core/alloc/
 #                 std en daarna clamav-all (duurt lang)
@@ -74,7 +78,7 @@
 
 set -u
 
-KIT_VERSION=v067
+KIT_VERSION=v068
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1559,6 +1563,55 @@ step_calamity_package() {
     echo "    testen: pak het uit en start install.cmd (ClamAV moet al geinstalleerd zijn)"
 }
 
+# RPM: alle bronnen en de spec in de rpmbuild-boom zetten (SOURCES/SPECS).
+# Het Rust-deel gaat voorgebouwd mee als clamav-rust-os2-<versie>.zip.
+# Met RPM_BUILD=1 meteen "rpmbuild -ba" draaien.
+step_clamav_rpm() {
+    need_root
+    for _f in libclamav_rust.a librust_os2.a clamav_rust.h; do
+        [ -f "$OUTDIR/$_f" ] || die "eerst: clamav (ontbreekt: $OUTDIR/$_f)"
+    done
+    [ -f "$CLAMAV_TARBALL" ] || die "$CLAMAV_TARBALL ontbreekt in $ROOT (eerst: clamav)"
+    command -v rpm >/dev/null 2>&1 || die "rpm niet gevonden"
+    _top=$(rpm --eval '%_topdir' 2>/dev/null | tr -d '\r' | tr '\\' '/')
+    case $_top in ""|*%*) _top=${HOME:-$ROOT}/rpmbuild ;; esac
+    mkdir -p "$_top/SOURCES" "$_top/SPECS" || die "kan $_top niet maken"
+    say "RPM-bronnen klaarzetten in $_top"
+
+    _rb=clamav-rust-os2-$CLAMAV_VERSION
+    _st=$ROOT/rpm-staging
+    rm -rf "$_st"; mkdir -p "$_st/$_rb"
+    cp "$OUTDIR/libclamav_rust.a" "$OUTDIR/librust_os2.a" "$OUTDIR/clamav_rust.h" "$_st/$_rb/" \
+        || die "kopieren van het Rust-deel mislukt"
+    clamav_rust_exports "$OUTDIR" > "$_st/$_rb/clamav_rust.exports"
+    [ -s "$_st/$_rb/clamav_rust.exports" ] || die "geen Rust-functies gevonden in clamav_rust.h"
+    {
+        echo "Prebuilt Rust part of ClamAV $CLAMAV_VERSION for OS/2"
+        echo "Built with the mrustc OS/2 kit $KIT_VERSION (github.com/tellie/mrustc-os2)"
+        echo "Date: $(date '+%Y-%m-%d')"
+    } > "$_st/$_rb/README.txt"
+    rm -f "$_top/SOURCES/$_rb.zip"
+    ( cd "$_st" && zip -r -9 -q "$_top/SOURCES/$_rb.zip" "$_rb" ) || die "zip van het Rust-deel mislukt"
+    echo "    $_rb.zip ($(du -k "$_top/SOURCES/$_rb.zip" | cut -f1) KB)"
+
+    cp "$CLAMAV_TARBALL" "$_top/SOURCES/" || die "kopieren van $CLAMAV_TARBALL mislukt"
+    cp "$KIT_DIR/patches/clamav-$CLAMAV_VERSION-os2-c.patch" "$KIT_DIR"/patches/clamav-$CLAMAV_VERSION-os2-c-fix*.patch \
+        "$KIT_DIR/rpm/clamav-os2-freshclam.conf" "$KIT_DIR/rpm/clamav-os2-clamd.conf" "$_top/SOURCES/" \
+        || die "kopieren van patches/configs mislukt"
+    cp "$KIT_DIR/rpm/clamav.spec" "$_top/SPECS/" || die "kopieren van clamav.spec mislukt"
+    # elke fix-patch moet ook in de spec staan
+    for _fp in "$KIT_DIR"/patches/clamav-$CLAMAV_VERSION-os2-c-fix*.patch; do
+        grep -q "${_fp##*/}" "$_top/SPECS/clamav.spec" || warn "${_fp##*/} staat niet in clamav.spec"
+    done
+    rm -rf "$_st"
+    say "klaar: $_top/SPECS/clamav.spec"
+    echo "    bouwen: rpmbuild -ba $_top/SPECS/clamav.spec"
+    if [ "${RPM_BUILD:-0}" = 1 ]; then
+        run_logged clamav-rpmbuild rpmbuild -ba "$_top/SPECS/clamav.spec"
+        say "GELUKT - RPM's in $_top/RPMS (log: $LOGDIR/clamav-rpmbuild.log)"
+    fi
+}
+
 # --- hoofdprogramma ---------------------------------------------------------
 [ $# -ge 1 ] || { sed -n '2,50p' "$0"; exit 1; }
 case "$1" in
@@ -1578,6 +1631,7 @@ case "$1" in
     clamav-clamd) step_clamav_clamd ;;
     clamav-package) step_clamav_package ;;
     calamity-package) step_calamity_package ;;
+    clamav-rpm) step_clamav_rpm ;;
     clamav-all) step_clamav && step_clamav_c && step_clamav_db && step_clamav_clamd \
                    && step_clamav_package ;;
     rebuild)   say "alles opnieuw: mrustc, std (SSE2) en ClamAV"

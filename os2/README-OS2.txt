@@ -399,3 +399,12 @@ Kit v065: de pakket-stappen bewaren de rpm-uitkomsten per DLL in
 <ROOT>/pkg-rpm.cache; volgende keren is de DLL-controle direct klaar.
 Opnieuw controleren gebeurt vanzelf als de rpm-database veranderd is (na
 yum install/upgrade), of met set PKG_RECHECK=1.
+
+RPM (kit v068): os2/rpm/clamav.spec volgt Fedora's opbouw (clamav,
+clamav-lib, clamav-devel, clamav-update, clamd; geen milter/systemd/
+clamonacc). Paden als Fedora: /@unixroot/etc/freshclam.conf en clamd.conf,
+database /@unixroot/var/lib/clamav (patch c-fix14: -DOS2_FIXED_PATHS=ON,
+het zip-pakket blijft relatief aan de exe). Het Rust-deel gaat voorgebouwd
+mee als Source1 (clamav-rust-os2-<versie>.zip). Klaarzetten:
+    os2\build-os2.cmd clamav-rpm          (daarna rpmbuild -ba clamav.spec)
+    set RPM_BUILD=1 & os2\build-os2.cmd clamav-rpm   (meteen bouwen)

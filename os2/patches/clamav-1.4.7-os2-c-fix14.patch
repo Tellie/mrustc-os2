@@ -1,0 +1,31 @@
+--- a/CMakeLists.txt	2026-12-07 18:21:43.166204515 +0100
++++ b/CMakeLists.txt	2026-12-09 23:06:15.274444461 +0100
+@@ -937,6 +937,13 @@
+ set(VERSION     "${PACKAGE_VERSION}")
+ 
+ # Absolute path of database directory
++# OS/2: by default the programs find etc and share/clamav relative to their
++# own directory (zip package); an RPM uses the fixed CONFDIR/DATADIR.
++option(OS2_FIXED_PATHS "OS/2: use APP_CONFIG_DIRECTORY/DATABASE_DIRECTORY instead of paths relative to the program" OFF)
++if(C_OS2 AND OS2_FIXED_PATHS)
++    add_compile_definitions(OS2_FIXED_PATHS)
++endif()
++
+ if(IS_ABSOLUTE ${DATABASE_DIRECTORY})
+     set(DATADIR "${DATABASE_DIRECTORY}")
+ else()
+--- a/libclamav/readdb.c	2026-12-07 18:21:43.160130484 +0100
++++ b/libclamav/readdb.c	2026-12-09 23:06:15.273317437 +0100
+@@ -5374,8 +5374,12 @@
+     e = getenv(conf ? "CLAMAV_CONFDIR" : "CLAMAV_DATADIR");
+     if (e && e[0]) {
+         strncpy(d, e, sizeof(ddir) - 1);
++#ifndef OS2_FIXED_PATHS
++    /* zip package: etc and share/clamav next to bin, wherever it is
++     * installed; the RPM (-DOS2_FIXED_PATHS=ON) uses CONFDIR/DATADIR */
+     } else if (os2_root(d, sizeof(ddir) - 16)) {
+         strcat(d, conf ? "/etc" : "/share/clamav");
++#endif
+     } else {
+         strncpy(d, conf ? CONFDIR : DATADIR, sizeof(ddir) - 1);
+     }
