@@ -83,7 +83,9 @@ scanning thread can use up to a few hundred MB more during a scan. The
 clamd.conf written by install.cmd therefore has "MaxThreads 3" (safe with
 VIRTUALADDRESSLIMIT=2944 or more in CONFIG.SYS; use 2 with less) and
 "ConcurrentDatabaseReload no" (two copies of the database do not fit;
-scans wait during a reload). Thanks to Remy Dodin for the measurements.
+scans wait during a reload). After a large scan, RELOAD (clamdscan
+--reload) gives the memory back without stopping clamd. Thanks to Remy
+Dodin for the measurements.
 
 clamd listens on the local socket \socket\tmp\clamd.sock (setting
 "LocalSocket /tmp/clamd.sock"). Stop it by closing its session.
