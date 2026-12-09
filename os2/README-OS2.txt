@@ -395,3 +395,7 @@ clamav-package / calamity-package +1, minstens r3; teller in
 <ROOT>/clamav-package.rev en calamity-package.rev, en hoger als er al een
 zip met een hoger nummer in <ROOT> staat). Vast nummer: set PKG_REV=n of
 set CALAMITY_REV=n. README/LEESMIJ: "Nieuw in deze update (@PKG_REV@)".
+Kit v065: de pakket-stappen bewaren de rpm-uitkomsten per DLL in
+<ROOT>/pkg-rpm.cache; volgende keren is de DLL-controle direct klaar.
+Opnieuw controleren gebeurt vanzelf als de rpm-database veranderd is (na
+yum install/upgrade), of met set PKG_RECHECK=1.

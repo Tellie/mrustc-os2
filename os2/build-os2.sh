@@ -74,7 +74,7 @@
 
 set -u
 
-KIT_VERSION=v064
+KIT_VERSION=v065
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1252,6 +1252,19 @@ pkg_qt_plugins() {
 pkg_dlls() {
     _bindir=$1; _rpmlist=$2; shift 2
     : > "$_rpmlist"
+    # cache van de rpm-uitkomsten; opnieuw na yum (rpm-database nieuwer) of
+    # met set PKG_RECHECK=1
+    PKG_CACHE=$ROOT/pkg-rpm.cache
+    _rpmdb=${UNIXROOT:+$UNIXROOT/var/lib/rpm}
+    [ -d "$_rpmdb" ] || _rpmdb=/@unixroot/var/lib/rpm
+    if [ "${PKG_RECHECK:-0}" = 1 ]; then
+        rm -f "$PKG_CACHE"
+    elif [ -f "$PKG_CACHE" ] && [ -d "$_rpmdb" ] \
+            && [ -n "$(find "$_rpmdb" -type f -newer "$PKG_CACHE" 2>/dev/null | head -n 1)" ]; then
+        echo "    rpm-database veranderd: DLL-controle opnieuw"
+        rm -f "$PKG_CACHE"
+    fi
+    [ -f "$PKG_CACHE" ] && echo "    rpm-uitkomsten uit $PKG_CACHE (opnieuw: set PKG_RECHECK=1)"
     _todo=$("$PKG_LXI" "$@" 2>>"$PKG_LOG" | tr -d '\r' | cut -f2 | sort -u)
     _seen=" "; PKG_BUNDLED=; PKG_OWN=; PKG_EXTERNAL=; _missing=
     while [ -n "$_todo" ]; do
@@ -1293,10 +1306,19 @@ pkg_dlls() {
                     _next="$_next $("$PKG_LXI" "$_p" 2>/dev/null | tr -d '\r' | cut -f2 | tr '\r\n' '  ')"
                     continue ;;
             esac
-            _rpm=$(pkg_rpm_owner "$_p")
+            # rpm is traag: uitkomst per DLL-pad bewaren in PKG_CACHE
+            _cl=$(tr -d '\r' < "$PKG_CACHE" 2>/dev/null | awk -F'\t' -v p="$_p" '$1 == p { print; exit }')
+            if [ -n "$_cl" ]; then
+                _rpm=$(printf '%s' "$_cl" | cut -f2); _rv=$(printf '%s' "$_cl" | cut -f3)
+            else
+                _rpm=$(pkg_rpm_owner "$_p"); _rv=
+                if [ -n "$_rpm" ]; then
+                    _rv=$("$PKG_RPM" -q --qf '%{VERSION}-%{RELEASE}' "$_rpm" 2>/dev/null | tr -d '\r' | head -n 1)
+                    case $_rv in ""|*" "*) _rv=? ;; esac
+                fi
+                [ -n "$PKG_RPM" ] && printf '%s\t%s\t%s\n' "$_p" "$_rpm" "$_rv" >> "$PKG_CACHE"
+            fi
             if [ -n "$_rpm" ]; then
-                _rv=$("$PKG_RPM" -q --qf '%{VERSION}-%{RELEASE}' "$_rpm" 2>/dev/null | tr -d '\r' | head -n 1)
-                case $_rv in ""|*" "*) _rv=? ;; esac
                 echo "    $_d: RPM $_rpm $_rv ($_p)" >> "$PKG_LOG"
                 echo "$_d $_rpm $_rv" >> "$_rpmlist"
             else
