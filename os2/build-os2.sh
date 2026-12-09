@@ -74,7 +74,7 @@
 
 set -u
 
-KIT_VERSION=v062
+KIT_VERSION=v063
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -740,7 +740,9 @@ step_clamav_c() {
     fix_stdatomic
 
     apply_patch_in "$CLAMAVSRC" "$_cp"
-    for _fp in "$KIT_DIR"/patches/clamav-$CLAMAV_VERSION-os2-c-fix*.patch; do
+    # in numerieke volgorde (fix2 voor fix10; fix10 bouwt voort op fix9)
+    for _fp in $(ls "$KIT_DIR"/patches/clamav-$CLAMAV_VERSION-os2-c-fix*.patch 2>/dev/null \
+            | sed 's/.*-c-fix\([0-9]*\)\.patch$/\1 &/' | sort -n | cut -d' ' -f2-); do
         [ -f "$_fp" ] && apply_patch_in "$CLAMAVSRC" "$_fp"
     done
 
