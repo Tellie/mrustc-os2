@@ -9,20 +9,26 @@ Built on @BUILD_DATE@ with kit @KIT_VERSION@ of
     https://github.com/tellie/mrustc-os2  (branch os2)
 
 
-What's new in this update (r2)
-------------------------------
-- New, as a separate package (calamity-os2-r1.zip): Calamity, a graphical
-  interface for ClamAV (Qt 6) - scan, update the virus database, schedule
-  scans and updates, scan history and reports.
-- The progress bars of clamscan and freshclam no longer show stray
-  characters ("7h71") in CMD.EXE.
-- ClamAV finds etc\ and share\clamav\ relative to its own directory, so
-  the installation can be moved; "cli_rmdirs: Can't locate" after a
-  freshclam update is gone.
+What's new in this update (@PKG_REV@)
+------------------------------------
+- ClamAV is now built with DLLs (clamav12.dll, freshcl3.dll): the
+  programs are much smaller (clamscan.exe about 1 MB instead of 19 MB),
+  and all files are compressed with lxlite.
+- Memory: the C heap and the buffers for scanned files now use high
+  memory. Before, clamd with several threads could use up the low shared
+  memory and fail with "Can't allocate memory". clamd gives free memory
+  back after a scan.
+- The clamd.conf written by install.cmd has "MaxThreads 3" and
+  "ConcurrentDatabaseReload no", plus commented examples (TCP socket for
+  mail plug-ins, timeouts, limits, ExcludePath, logging).
+- install.cmd can move ClamAV's DLLs to a directory in LIBPATH, so other
+  programs can start clamd/freshclam without BEGINLIBPATH.
+- Built with -static-libgcc: no dependency on the version of GCC1.DLL.
 
-Updating from r1: unpack this zip file and run install.cmd with the same
-target directory. Your freshclam.conf, clamd.conf and the virus database
-are kept.
+Updating from an earlier version: stop clamd, unpack this zip file and
+run install.cmd with the same target directory. Your freshclam.conf,
+clamd.conf and the virus database are kept (add the MaxThreads and
+ConcurrentDatabaseReload lines to an existing clamd.conf yourself).
 
 
 Installation
@@ -48,7 +54,7 @@ and share\clamav\.
 Graphical interface
 -------------------
 A graphical interface, Calamity (Qt 6), is available as a separate package:
-calamity-os2-r1.zip. Install ClamAV first, then run its install.cmd.
+calamity-os2-r*.zip. Install ClamAV first, then run its install.cmd.
 
 
 Usage

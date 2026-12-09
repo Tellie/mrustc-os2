@@ -4,15 +4,18 @@ ClamAV @CLAMAV_VERSION@ voor OS/2 en ArcaOS  (pakket @PKG_NAME@)
 ClamAV is een open-source virusscanner. Dit is een eigen OS/2-build van de
 huidige LTS-versie, inclusief het Rust-deel (gecompileerd met mrustc).
 
-Nieuw in deze update (r2)
--------------------------
-- Nieuw, als apart pakket (calamity-os2-r1.zip): Calamity, een grafische
-  schil voor ClamAV (Qt 6): scannen, database bijwerken, geplande scans en
-  updates, geschiedenis en rapporten.
-- Geen rare tekens ("7h71") meer bij de voortgangsbalken in CMD.EXE.
-- ClamAV vindt etc\ en share\clamav\ vanaf zijn eigen map.
+Nieuw in deze update (@PKG_REV@)
+------------------------------
+- ClamAV gebruikt nu DLL's (clamav12.dll, freshcl3.dll): de programma's
+  zijn veel kleiner (clamscan.exe ~1 MB i.p.v. 19 MB), alles met lxlite.
+- Geheugen: C-heap en bestandsbuffers in het hoge geheugen; clamd met
+  meerdere threads loopt niet meer vast op het lage geheugen.
+- De clamd.conf van install.cmd heeft "MaxThreads 3" en
+  "ConcurrentDatabaseReload no", plus voorbeelden als commentaar.
+- install.cmd kan de DLL's naar een map in LIBPATH verplaatsen.
+- Gelinkt met -static-libgcc: geen afhankelijkheid van GCC1.DLL.
 
-Bijwerken vanaf r1: pak deze zip uit en start install.cmd met dezelfde
+Bijwerken: stop clamd, pak deze zip uit en start install.cmd met dezelfde
 doelmap. freshclam.conf, clamd.conf en de virusdatabase blijven staan.
 
 Installeren

@@ -390,3 +390,8 @@ ExcludePath als reguliere expressie, LogFile), naar Rémy's instellingen.
 Kit v061: install.cmd kan clamav12.dll en freshcl3.dll naar een map in
 LIBPATH verplaatsen (voorstel %UNIXROOT%\usr\local\lib als die in LIBPATH
 van CONFIG.SYS staat); dan is BEGINLIBPATH niet meer nodig (Rémy's widget).
+Kit v062: revisienummers van de pakketten gaan automatisch omhoog (elke
+clamav-package / calamity-package +1, minstens r3; teller in
+<ROOT>/clamav-package.rev en calamity-package.rev, en hoger als er al een
+zip met een hoger nummer in <ROOT> staat). Vast nummer: set PKG_REV=n of
+set CALAMITY_REV=n. README/LEESMIJ: "Nieuw in deze update (@PKG_REV@)".

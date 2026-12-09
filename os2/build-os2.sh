@@ -57,10 +57,12 @@
 #      CLAMAV_HIGHMEM=0 clamav-c: de ClamAV-DLL's NIET met "highmem -c" markeren
 #                      (standaard worden ze na het bouwen gemarkeerd: code hoog)
 #      CLAMD_TCP_PORT  clamav-clamd: TCP-poort voor de test (standaard 3310)
-#      PKG_REV         revisienummer van het pakket (standaard 2)
+#      PKG_REV         revisienummer van het pakket (standaard: automatisch,
+#                      elke clamav-package +1, bijgehouden in <ROOT>/clamav-package.rev)
 #      CALAMITY_EXE    calamity-package: pad naar calamity.exe
 #      CALAMITY_SRC    calamity-package: broncode (LICENSE.md), standaard boven build-os2
-#      CALAMITY_REV    calamity-package: revisienummer (standaard 1)
+#      CALAMITY_REV    calamity-package: revisienummer (standaard: automatisch,
+#                      bijgehouden in <ROOT>/calamity-package.rev)
 #      CALAMITY_BUNDLE_QT=1  calamity-package: eigen Qt-DLL's en plugins meeleveren
 #                      (standaard niet: de gebruiker installeert Paul's Qt 6.8.5+)
 #      QT_PLUGINS_DIR  calamity-package met CALAMITY_BUNDLE_QT=1: Qt-pluginmap
@@ -72,7 +74,7 @@
 
 set -u
 
-KIT_VERSION=v061
+KIT_VERSION=v062
 KIT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(pwd)
 LOGDIR=$KIT_DIR/logs
@@ -1350,6 +1352,7 @@ pkg_texts() {
     for _f in "$@"; do
         sed -e "s|@CLAMAV_VERSION@|$CLAMAV_VERSION|g" -e "s|@PKG_NAME@|$PKG_NAME|g" \
             -e "s|@KIT_VERSION@|$KIT_VERSION|g" -e "s|@BUILD_DATE@|$_date|g" \
+            -e "s|@PKG_REV@|r${PKG_REV:-}|g" \
             -e "s|@YUM_LINE@|$PKG_YUM|g" -e "s|@OWN_DLLS@|$(echo ${PKG_OWN:-} | sed 's/^ *//')|g" \
             "$_src/$_f" | tr -d '\r' | sed 's/$/\r/' > "$_dst/$_f" \
             || die "$_f ontbreekt in de kit"
@@ -1383,13 +1386,33 @@ pkg_lxlite() {
     done
 }
 
+# volgend revisienummer voor een pakket: hoogste van het tellerbestand en
+# de zips die al in ROOT staan, plus 1, minstens $3. $1 = tellerbestand,
+# $2 = naam van de zip voor "-r<n>.zip"
+pkg_next_rev() {
+    _nr_max=0
+    [ -f "$1" ] && _nr_max=$(tr -dc '0-9' < "$1")
+    [ -n "$_nr_max" ] || _nr_max=0
+    for _nr_z in "$ROOT/$2"-r*.zip; do
+        [ -f "$_nr_z" ] || continue
+        _nr_n=${_nr_z##*-r}; _nr_n=${_nr_n%.zip}
+        case "$_nr_n" in *[!0-9]*|'') continue ;; esac
+        [ "$_nr_n" -gt "$_nr_max" ] && _nr_max=$_nr_n
+    done
+    _nr_max=$((_nr_max + 1))
+    [ "$_nr_max" -lt "$3" ] && _nr_max=$3
+    echo "$_nr_max"
+}
+
 step_clamav_package() {
     need_root
     _bin=$CLAMAV_PREFIX/bin
     [ -f "$_bin/clamscan.exe" ] || die "eerst: clamav-db (installeert ClamAV)"
     command -v zip >/dev/null 2>&1 || die "zip niet gevonden (yum install zip)"
 
-    PKG_NAME=clamav-$CLAMAV_VERSION-os2-r${PKG_REV:-2}
+    _revfile=$ROOT/clamav-package.rev
+    PKG_REV=${PKG_REV:-$(pkg_next_rev "$_revfile" "clamav-$CLAMAV_VERSION-os2" 3)}
+    PKG_NAME=clamav-$CLAMAV_VERSION-os2-r$PKG_REV
     _pkgdir=$ROOT/clamav-package
     _stage=$_pkgdir/$PKG_NAME
     say "pakket $PKG_NAME samenstellen in $_stage"
@@ -1432,7 +1455,9 @@ step_clamav_package() {
     _zip=$ROOT/$PKG_NAME.zip
     rm -f "$_zip"
     ( cd "$_pkgdir" && zip -r -9 -q "$_zip" "$PKG_NAME" ) || die "zip maken mislukt"
+    echo "$PKG_REV" > "$_revfile"
     say "GELUKT - pakket: $_zip ($(du -k "$_zip" | cut -f1) KB)"
+    echo "    revisie r$PKG_REV (volgende keer r$((PKG_REV + 1)); vast nummer: set PKG_REV=n / CALAMITY_REV=n)"
     echo "    testen: pak het uit in een lege map en start install.cmd"
 }
 
@@ -1453,7 +1478,9 @@ step_calamity_package() {
     fi
     _csrc=$(echo "$_csrc" | tr '\\' '/')
 
-    PKG_NAME=calamity-os2-r${CALAMITY_REV:-2}
+    _revfile=$ROOT/calamity-package.rev
+    PKG_REV=${CALAMITY_REV:-$(pkg_next_rev "$_revfile" calamity-os2 3)}
+    PKG_NAME=calamity-os2-r$PKG_REV
     _pkgdir=$ROOT/calamity-package
     _stage=$_pkgdir/$PKG_NAME
     say "pakket $PKG_NAME samenstellen in $_stage"
@@ -1488,7 +1515,9 @@ step_calamity_package() {
     _zip=$ROOT/$PKG_NAME.zip
     rm -f "$_zip"
     ( cd "$_pkgdir" && zip -r -9 -q "$_zip" "$PKG_NAME" ) || die "zip maken mislukt"
+    echo "$PKG_REV" > "$_revfile"
     say "GELUKT - pakket: $_zip ($(du -k "$_zip" | cut -f1) KB)"
+    echo "    revisie r$PKG_REV (volgende keer r$((PKG_REV + 1)); vast nummer: set PKG_REV=n / CALAMITY_REV=n)"
     echo "    testen: pak het uit en start install.cmd (ClamAV moet al geinstalleerd zijn)"
 }
 
