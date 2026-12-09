@@ -110,6 +110,17 @@ Configuration: /@unixroot/etc/clamd.conf.
 
 %build
 RUSTDIR=$(pwd)/%{rustbundle}
+# C_INCLUDE_PATH must not contain gcc's C++ headers (include\c++\<ver>):
+# they have their own stdlib.h/math.h that pull in C++ code, and the C files
+# then fail with "unknown type name 'namespace'"
+if [ -n "$C_INCLUDE_PATH" ]; then
+    _cip=; _ifs=$IFS; IFS=';'
+    for _d in $C_INCLUDE_PATH; do
+        case "$_d" in *c++*|*C++*) ;; *) _cip="${_cip:+$_cip;}$_d" ;; esac
+    done
+    IFS=$_ifs
+    C_INCLUDE_PATH=$_cip; export C_INCLUDE_PATH
+fi
 # -static-libgcc: no dependency on the version of GCC1.DLL
 export LDFLAGS="-Zomf -Zhigh-mem -Zargs-wild -Zargs-resp -static-libgcc"
 cmake -S . -B os2-build -G "Unix Makefiles" \
