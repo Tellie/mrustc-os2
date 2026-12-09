@@ -38,7 +38,8 @@ call Command 'zVERSION'
 call Command 'zVERSIONCOMMANDS'
 call InStream file
 call Command 'zSCAN 'file
-say '(old command, removed in ClamAV 1.x:)'
+say '(STREAM was removed in ClamAV 1.x; the answer UNKNOWN COMMAND is'
+say ' expected and correct - programs must use INSTREAM, as above:)'
 call Command 'zSTREAM'
 exit 0
 
