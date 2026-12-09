@@ -384,3 +384,6 @@ is) en na een database-reload _heapmin() aanroepen, zodat kLIBC vrije
 heapsegmenten aan het eind teruggeeft. install.cmd zet in een nieuwe
 clamd.conf "MaxThreads 3" en "ConcurrentDatabaseReload no" (metingen van
 Rémy: 4 threads gebruiken tot ~1 GB heap, twee databases passen niet).
+Kit v060: de clamd.conf van install.cmd bevat uitgecommentarieerde
+voorbeelden (TCP 127.0.0.1:3310, timeouts voor lange scans, limieten,
+ExcludePath als reguliere expressie, LogFile), naar Rémy's instellingen.

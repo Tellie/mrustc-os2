@@ -89,6 +89,27 @@ if stream(cc, 'c', 'query exists') = '' then do
     call lineout cc, '# do not fit in 32-bit OS/2); scans wait during the reload.'
     call lineout cc, 'ConcurrentDatabaseReload no'
     call lineout cc
+    call lineout cc, '# --- Examples: remove the # to use them ---------------------------------'
+    call lineout cc, '# TCP socket on this machine only (mail plug-ins such as clamdrib):'
+    call lineout cc, '#TCPSocket 3310'
+    call lineout cc, '#TCPAddr 127.0.0.1'
+    call lineout cc, '# Long scans over a socket (seconds):'
+    call lineout cc, '#ReadTimeout 450'
+    call lineout cc, '#CommandReadTimeout 20'
+    call lineout cc, '#IdleTimeout 90'
+    call lineout cc, '#MaxConnectionQueueLength 150'
+    call lineout cc, '# Limits (defaults: MaxFileSize 100M, MaxRecursion 17). Lower = faster and'
+    call lineout cc, '# less memory, but nested archives / bigger files are not scanned.'
+    call lineout cc, '#MaxFileSize 15M'
+    call lineout cc, '#MaxRecursion 8'
+    call lineout cc, '#AlertExceedsMax yes'
+    call lineout cc, '# ExcludePath is a regular expression (case-sensitive, matches anywhere):'
+    call lineout cc, '#ExcludePath (^|/|\\)swapper\.dat$'
+    call lineout cc, '#ExcludePath \.[Ii][Nn][Ii]$'
+    call lineout cc, '# Log what clamd does:'
+    call lineout cc, '#LogFile 'fwd'/tmp/clamd.log'
+    call lineout cc, '#LogVerbose yes'
+    call lineout cc
     say 'Written: 'cc
 end
 else say 'Kept existing: 'cc
